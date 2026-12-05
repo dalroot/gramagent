@@ -13,6 +13,7 @@ import (
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/auth"
+	"github.com/gotd/td/telegram/dcs"
 	"github.com/gotd/td/telegram/message"
 	"github.com/gotd/td/tg"
 
@@ -36,6 +37,11 @@ func New(cfg config.Config, storage telegram.SessionStorage, handler telegram.Up
 	tgClient := telegram.NewClient(cfg.AppID, cfg.AppHash, telegram.Options{
 		SessionStorage: storage,
 		UpdateHandler:  handler,
+		// Dial through the proxy from the environment (see proxyDial in
+		// proxy.go). A direct MTProto dial is killed by this
+		// environment's egress after the handshake, so the proxy is
+		// the only working path here.
+		Resolver: dcs.Plain(dcs.PlainOptions{Dial: proxyDial}),
 		Device: telegram.DeviceConfig{
 			DeviceModel:    "GramAgent",
 			SystemVersion:  "Linux",

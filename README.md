@@ -106,6 +106,11 @@ stdout and need no running daemon — they open their own connection.
 Credentials are read from the environment first, then from `.env`.
 They are never logged and never appear in API responses.
 
+The client dials Telegram through the proxy from the environment
+(`GRAMAGENT_PROXY`, then `ALL_PROXY` / `HTTP_PROXY`) via HTTP CONNECT,
+falling back to a direct connection when no proxy is set. Some networks
+only allow proxied egress, where a direct MTProto dial is dropped.
+
 ## Layout
 
 ```
