@@ -41,8 +41,28 @@ type Config struct {
 	DataDir   string
 }
 
-// DefaultConfigDir returns ~/.config/gramagent.
+// portableDir returns the tdata directory next to the executable if it
+// exists, like Telegram Desktop portable: all GramAgent state (session,
+// .env, events) lives in tdata next to the program, so the whole setup
+// can be moved or copied as one folder. Empty when not portable.
+func portableDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	dir := filepath.Join(filepath.Dir(exe), "tdata")
+	if st, err := os.Stat(dir); err == nil && st.IsDir() {
+		return dir
+	}
+	return ""
+}
+
+// DefaultConfigDir returns ~/.config/gramagent, or the tdata directory
+// next to the executable when running portable.
 func DefaultConfigDir() (string, error) {
+	if p := portableDir(); p != "" {
+		return p, nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
@@ -50,8 +70,12 @@ func DefaultConfigDir() (string, error) {
 	return filepath.Join(home, ".config", "gramagent"), nil
 }
 
-// DefaultDataDir returns ~/.local/share/gramagent.
+// DefaultDataDir returns ~/.local/share/gramagent, or the tdata
+// directory next to the executable when running portable.
 func DefaultDataDir() (string, error) {
+	if p := portableDir(); p != "" {
+		return p, nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err

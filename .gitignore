@@ -12,6 +12,7 @@ session
 session.*
 events.jsonl
 *.session
+/tdata/
 
 # Editor / OS
 .idea/

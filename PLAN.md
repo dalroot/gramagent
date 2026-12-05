@@ -143,7 +143,9 @@ envelope: `{"ok": true, ...}` or
   (in source, like Telegram Desktop); overrides come from env/`.env`,
   never logged, never returned by the API, never stored in git
   (`.gitignore` covers `.env`, session files, `events.jsonl`, binaries).
-- Session file 0600, config dir 0700.
+- Session file 0600, config dir 0700. Portable layout: when a `tdata`
+  directory exists next to the executable, all state (session, `.env`,
+  events) lives there, like Telegram Desktop portable.
 
 ## 11. Build & verify
 

@@ -45,7 +45,9 @@ export PATH=$HOME/.local/go/bin:$PATH
 1. Log in once (phone code or QR). GramAgent ships with its own API
    credentials (registered for the GramAgent app), so no setup is
    needed — just like Telegram Desktop. This creates the session file
-   at `~/.config/gramagent/session` (0600):
+   in `tdata/session` next to the program (portable layout, like
+   Telegram Desktop) — or `~/.config/gramagent/session` when no
+   `tdata` folder exists — always `0600`:
 
 ```sh
 ./gramagent login --phone +1234567890
@@ -98,8 +100,8 @@ stdout and need no running daemon — they open their own connection.
 | `GRAMAGENT_SESSION` | `~/.config/gramagent/session` | Session file |
 | `GRAMAGENT_API_ADDR` | `127.0.0.1:8089` | Local API address (loopback only) |
 | `GRAMAGENT_API_TOKEN` | generated | Local API Bearer token |
-| `GRAMAGENT_CONFIG_DIR` | `~/.config/gramagent` | Session + `.env` |
-| `GRAMAGENT_DATA_DIR` | `~/.local/share/gramagent` | `events.jsonl` |
+| `GRAMAGENT_CONFIG_DIR` | `tdata/` if portable, else `~/.config/gramagent` | Session + `.env` |
+| `GRAMAGENT_DATA_DIR` | `tdata/` if portable, else `~/.local/share/gramagent` | `events.jsonl` |
 
 Credentials are read from the environment first, then from `.env`.
 They are never logged and never appear in API responses.
