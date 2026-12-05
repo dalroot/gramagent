@@ -72,11 +72,15 @@ Recent dialogs, newest first.
 
 `type` is one of `user`, `bot`, `chat`, `channel`.
 
-## `GET /read?chat=<name>&limit=20`
+## `GET /read?chat=<name>&limit=20&offset_id=0`
 
 Messages from a chat. `chat` is a username (with or without `@`), a
 phone number (`+...`), a `t.me/` link, or a numeric chat ID from the
 dialog list.
+
+One call returns at most the latest 100 messages. `offset_id` pages
+backwards: pass the oldest message ID seen so far to fetch the next
+older page (`0` means the newest messages).
 
 Reading a chat marks its messages as read, exactly like opening it
 in a Telegram client — the sender sees them as seen.
@@ -96,6 +100,35 @@ in a Telegram client — the sender sees them as seen.
   ]
 }
 ```
+
+## `GET /export?chat=<name>&max=0`
+
+A chat's full history as one JSON payload, oldest first. It pages
+through the history with `offset_id` until no messages remain
+(`max` 0 means no limit). Reading a chat marks its messages as read,
+like `GET /read`.
+
+```json
+{
+  "ok": true,
+  "chat": "4382000216",
+  "count": 808,
+  "messages": [
+    {
+      "id": 2,
+      "date": 1764300000,
+      "text": "...",
+      "out": false,
+      "from_id": 111222333,
+      "chat_id": 4382000216
+    }
+  ]
+}
+```
+
+The CLI equivalent writes the same history to a file:
+`export --chat X [--out file.json] [--max N]` (file written 0600;
+default name `export-<chat>-<date>.json`).
 
 ## `POST /send`
 

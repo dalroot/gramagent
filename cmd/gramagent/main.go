@@ -14,8 +14,10 @@
 //	whoami    print the logged-in account
 //	chats     list recent dialogs
 //	read      read messages from a chat
+//	export    export a chat's full history to a JSON file
 //	send      send a text message
 //	send-photo send a photo
+//	join      join a private channel/group via invite link
 //	allowlist chat allowlist (show, add, remove)
 //	proxy     user proxy setting (SOCKS5, HTTP, MTProto)
 //	auto-read auto-read new messages (on/off/status)
@@ -85,6 +87,8 @@ func main() {
 		err = cmdChats(args)
 	case "read":
 		err = cmdRead(args)
+	case "export":
+		err = cmdExport(args)
 	case "send":
 		err = cmdSend(args)
 	case "send-photo":
@@ -144,8 +148,10 @@ Commands:
   daemon               run the always-on daemon (API on 127.0.0.1:8089)
   whoami               print the logged-in account (JSON)
   chats [--limit N]    list recent dialogs (JSON)
-  read --chat X [--limit N]
+  read --chat X [--limit N] [--offset-id ID]
                        read messages from a chat (JSON)
+  export --chat X [--out file.json] [--max N]
+                       export a chat's full history to a JSON file
   send --chat X --text "..."
                        send a text message (JSON)
   send-photo --chat X --file /path/img.jpg [--caption "..."]
@@ -403,6 +409,7 @@ func cmdRead(args []string) error {
 	fs := flag.NewFlagSet("read", flag.ContinueOnError)
 	chat := fs.String("chat", "", "chat username, phone or t.me link")
 	limit := fs.Int("limit", 20, "number of messages")
+	offsetID := fs.Int("offset-id", 0, "message ID to page before (0 = newest)")
 	fs.SetOutput(os.Stderr)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -424,7 +431,7 @@ func cmdRead(args []string) error {
 	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
 		return err
 	}
-	msgs, err := c.History(ctx, *chat, *limit)
+	msgs, err := c.History(ctx, *chat, *limit, *offsetID)
 	if err != nil {
 		return err
 	}
@@ -434,6 +441,67 @@ func cmdRead(args []string) error {
 	}
 	printJSON(map[string]any{"ok": true, "messages": msgs})
 	return nil
+}
+
+// cmdExport exports a chat's full history to a JSON file (oldest first).
+// Usage: export --chat X [--out file.json] [--max N]
+func cmdExport(args []string) error {
+	fs := flag.NewFlagSet("export", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat username, phone, t.me link or numeric chat ID")
+	out := fs.String("out", "", "output JSON file (default: export-<chat>-<date>.json)")
+	max := fs.Int("max", 0, "max messages (0 = all)")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*chat) == "" {
+		return fmt.Errorf("export: --chat is required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		return err
+	}
+	msgs, err := c.ExportHistory(ctx, *chat, *max)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "export", *chat, "ok", strconv.Itoa(len(msgs)))
+	if strings.TrimSpace(*out) == "" {
+		*out = fmt.Sprintf("export-%s-%s.json", sanitizeFilename(*chat), time.Now().Format("20060102-150405"))
+	}
+	data, err := json.MarshalIndent(msgs, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out, data, 0o600); err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "chat": *chat, "count": len(msgs), "file": *out})
+	return nil
+}
+
+// sanitizeFilename keeps only filename-safe characters.
+func sanitizeFilename(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "chat"
+	}
+	return b.String()
 }
 
 // cmdSend sends a text message. Usage: send --chat X --text "..."

@@ -275,7 +275,10 @@ func parseDialogs(res tg.MessagesDialogsClass) []Dialog {
 // Reading a chat marks it as read, exactly like opening it in a
 // Telegram client: the sender sees the messages as seen. A failed
 // mark must not fail the read itself, so it is best effort.
-func (c *Client) History(ctx context.Context, peer string, limit int) ([]Message, error) {
+// History returns the latest messages of a chat. offsetID pages
+// backwards: 0 means the newest messages; pass the oldest message ID
+// seen so far to fetch the next older page.
+func (c *Client) History(ctx context.Context, peer string, limit int, offsetID int) ([]Message, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -284,8 +287,9 @@ func (c *Client) History(ctx context.Context, peer string, limit int) ([]Message
 		return nil, err
 	}
 	res, err := c.api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
-		Peer:  inputPeer,
-		Limit: limit,
+		Peer:     inputPeer,
+		Limit:    limit,
+		OffsetID: offsetID,
 	})
 	if err != nil {
 		return nil, err
@@ -303,6 +307,41 @@ func (c *Client) History(ctx context.Context, peer string, limit int) ([]Message
 		_ = c.MarkRead(ctx, inputPeer, maxID)
 	}
 	return msgs, nil
+}
+
+// ExportHistory returns a chat's full message history, oldest first,
+// paging backwards with offsetID until no messages remain or max
+// messages have been collected. max <= 0 means no limit. Each page
+// fetches up to 100 messages (Telegram's per-call cap).
+func (c *Client) ExportHistory(ctx context.Context, peer string, max int) ([]Message, error) {
+	var all []Message
+	offsetID := 0
+	for {
+		if max > 0 && len(all) >= max {
+			break
+		}
+		limit := 100
+		if max > 0 && max-len(all) < limit {
+			limit = max - len(all)
+		}
+		msgs, err := c.History(ctx, peer, limit, offsetID)
+		if err != nil {
+			return all, err
+		}
+		if len(msgs) == 0 {
+			break
+		}
+		all = append(all, msgs...)
+		offsetID = msgs[len(msgs)-1].ID
+		if len(msgs) < limit {
+			break
+		}
+	}
+	// Reverse to chronological order (oldest first).
+	for i, j := 0, len(all)-1; i < j; i, j = i+1, j-1 {
+		all[i], all[j] = all[j], all[i]
+	}
+	return all, nil
 }
 
 // MarkRead marks the messages of a peer as read up to maxID, like

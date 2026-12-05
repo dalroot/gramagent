@@ -8,6 +8,8 @@ API made for agents instead of humans.
 - One persistent MTProto connection (no login on every call)
 - Real-time new-message events (push, not polling)
 - Reads, sends and photos; reading a chat marks it as read, like a human opening it
+- History paging (`read --offset-id N`, API `GET /read?offset_id=N`) — one call returns at most the latest 100 messages, so the full history is reached page by page
+- JSON export of a chat's full history, oldest first (`export --chat X [--out file.json]`, API `GET /export?chat=X&max=N`)
 - Auto-read: every new incoming message is marked as read on arrival (toggle: `auto-read on|off`, API `GET/POST /auto-read`)
 - Full account settings — profile, privacy, notifications, sessions, blocked users (read + write)
 - Proxy support like Telegram Desktop: SOCKS5, HTTP, MTProto, plus `t.me/proxy` / `t.me/socks` link import
@@ -120,7 +122,8 @@ non-zero (except `status`, which always exits 0).
 | `daemon` | Run the always-on daemon (API on 127.0.0.1:8089) |
 | `whoami` | The logged-in account |
 | `chats [--limit N]` | Recent dialogs, newest first |
-| `read --chat X [--limit N]` | Messages from a chat — and marks them as read |
+| `read --chat X [--limit N] [--offset-id ID]` | Messages from a chat — and marks them as read (page backwards with `--offset-id`) |
+| `export --chat X [--out file.json] [--max N]` | Export a chat's full history to a JSON file, oldest first |
 | `send --chat X --text "..." [--reply-to N]` | Send a text message (optionally as a threaded reply) |
 | `send-photo --chat X --file /path/img.jpg [--caption "..."]` | Send a photo |
 | `join <t.me/+HASH or HASH>` | Join a private channel/group via its invite link |
@@ -156,7 +159,8 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `GET /status` | Login state of the daemon's session |
 | `GET /whoami` | The logged-in account |
 | `GET /chats?limit=20` | Recent dialogs |
-| `GET /read?chat=X&limit=20` | Messages from a chat (marks them as read) |
+| `GET /read?chat=X&limit=20&offset_id=0` | Messages from a chat (marks them as read); `offset_id` pages backwards (0 = newest) |
+| `GET /export?chat=X&max=0` | A chat's full history as one JSON payload, oldest first (`max` 0 = all) |
 | `POST /send` | Send a text message (optional `reply_to` for threaded replies) |
 | `POST /send-photo` | Send a photo from a local file |
 | `POST /join` | Join a private channel/group via invite link or hash |

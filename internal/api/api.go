@@ -46,6 +46,7 @@ func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, aut
 	mux.HandleFunc("/whoami", s.handleWhoami)
 	mux.HandleFunc("/chats", s.handleChats)
 	mux.HandleFunc("/read", s.handleRead)
+	mux.HandleFunc("/export", s.handleExport)
 	mux.HandleFunc("/send", s.handleSend)
 	mux.HandleFunc("/send-photo", s.handleSendPhoto)
 	mux.HandleFunc("/join", s.handleJoin)
@@ -194,18 +195,46 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := queryInt(r, "limit", 20)
+	offset := queryInt(r, "offset_id", 0)
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	if !s.checkAllowed(ctx, w, chat) {
 		return
 	}
-	msgs, err := s.client.History(ctx, chat, limit)
+	msgs, err := s.client.History(ctx, chat, limit, offset)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
 	s.audit("read", chat, "ok", "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "messages": msgs})
+}
+
+// handleExport returns a chat's full history as one JSON payload
+// (oldest first). Query: ?chat=X&max=N (max 0 = all).
+func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use GET")
+		return
+	}
+	chat := strings.TrimSpace(r.URL.Query().Get("chat"))
+	if chat == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "missing ?chat=")
+		return
+	}
+	max := queryInt(r, "max", 0)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	if !s.checkAllowed(ctx, w, chat) {
+		return
+	}
+	msgs, err := s.client.ExportHistory(ctx, chat, max)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	s.audit("export", chat, "ok", strconv.Itoa(len(msgs)))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "chat": chat, "count": len(msgs), "messages": msgs})
 }
 
 func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
