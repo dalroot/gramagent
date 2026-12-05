@@ -129,6 +129,118 @@ Upload a local image file and send it as a photo. Body:
 
 `message_id` is 0 if Telegram did not report one.
 
+## `GET /settings`
+
+The full account snapshot: profile, privacy rules, notification
+settings, sessions, blocked users and two-factor status.
+
+```json
+{
+  "ok": true,
+  "settings": {
+    "profile": {"id": 123456789, "first_name": "Gram", "username": "gramagent", "phone": "+1234567890", "about": "hello"},
+    "privacy": {
+      "last_seen": {"rule": "contacts"},
+      "phone_number": {"rule": "everybody", "deny": [111222333]}
+    },
+    "notify": {"show_previews": true, "silent": false, "mute_until": 0},
+    "notify_categories": {
+      "users": {"show_previews": true},
+      "chats": {"show_previews": true},
+      "broadcasts": {"show_previews": true}
+    },
+    "sessions": [
+      {"hash": 123456789, "device_model": "GramAgent", "platform": "Linux", "app_name": "GramAgent", "country": "US", "ip": "1.2.3.4", "current": true, "date_active": 1764800000, "date_created": 1764700000}
+    ],
+    "blocked": [{"id": 111222333, "name": "Spammer", "username": "spammer"}],
+    "two_factor": {"has_password": false, "has_recovery": false, "has_secure_values": false, "hint": ""}
+  }
+}
+```
+
+Privacy keys: `last_seen`, `profile_photo`, `phone_number`,
+`phone_calls`, `phone_p2p`, `forwards`, `chat_invite`,
+`added_by_phone`, `voice_messages`, `about`, `birthday`,
+`star_gifts_auto_save`. A privacy `rule` is `everybody`, `contacts`,
+`nobody` or `custom`; `allow`/`deny` are user IDs.
+
+## `POST /settings/profile`
+
+Update profile fields. Only the fields present are changed.
+
+```json
+{"first_name": "Gram", "last_name": "", "about": "hello"}
+```
+
+Response: `{"ok": true, "profile": {...}}`.
+
+## `POST /settings/username`
+
+Set the account username. An empty username removes it.
+
+```json
+{"username": "gramagent"}
+```
+
+Response: `{"ok": true, "profile": {...}}`.
+
+## `POST /settings/privacy`
+
+Set one privacy key's rule. `rule` is `everybody`, `contacts` or
+`nobody`; `allow`/`deny` are user IDs to explicitly allow or deny on
+top of the base rule.
+
+```json
+{"key": "last_seen", "rule": "contacts", "allow": [111222333], "deny": []}
+```
+
+Response: `{"ok": true, "key": "last_seen", "privacy": {"rule": "contacts", "allow": [111222333]}}`.
+
+## `POST /settings/notify`
+
+Read or update notification settings. `peer` is empty for the global
+(users) default, or a username / phone / numeric chat ID. With no
+value fields it only returns the current settings.
+
+```json
+{"peer": "", "show_previews": true, "silent": false, "mute_until": 0}
+```
+
+Response: `{"ok": true, "peer": "", "notify": {"show_previews": true, "silent": false}}`.
+`mute_until` is a unix time; 0 unmutes.
+
+## `POST /settings/block` / `POST /settings/unblock`
+
+Block or unblock a peer.
+
+```json
+{"chat": "@example"}
+```
+
+Response: `{"ok": true, "blocked": true, "chat": "@example"}`.
+
+## `POST /settings/revoke-session`
+
+Terminate one session by hash (from `GET /settings`). The current
+session cannot be revoked.
+
+```json
+{"hash": 123456789}
+```
+
+Response: `{"ok": true, "revoked": true, "hash": 123456789}`.
+
+## `POST /settings/photo` / `POST /settings/photo-delete`
+
+Set the profile photo from a local file the daemon can read, or
+delete the current profile photo.
+
+```json
+{"file": "/abs/path.jpg"}
+```
+
+Response: `{"ok": true, "photo_id": 987654321}`.
+
 ## `GET /events?limit=50`
 
 The most recent real-time events (new messages received while the

@@ -15,6 +15,8 @@
 //	chats     list recent dialogs
 //	read      read messages from a chat
 //	send      send a text message
+//	send-photo send a photo
+//	settings  full account settings (read and write)
 //	events    show recent real-time events
 //
 // Machine-readable commands (status, whoami, chats, read, send, events)
@@ -33,6 +35,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -82,6 +85,26 @@ func main() {
 		err = cmdSend(args)
 	case "send-photo":
 		err = cmdSendPhoto(args)
+	case "settings":
+		err = cmdSettings(args)
+	case "settings-profile":
+		err = cmdSettingsProfile(args)
+	case "settings-username":
+		err = cmdSettingsUsername(args)
+	case "settings-privacy":
+		err = cmdSettingsPrivacy(args)
+	case "settings-notify":
+		err = cmdSettingsNotify(args)
+	case "settings-block":
+		err = cmdSettingsBlock(args)
+	case "settings-unblock":
+		err = cmdSettingsUnblock(args)
+	case "settings-revoke":
+		err = cmdSettingsRevoke(args)
+	case "settings-photo":
+		err = cmdSettingsPhoto(args)
+	case "settings-photo-delete":
+		err = cmdSettingsPhotoDelete(args)
 	case "events":
 		err = cmdEvents(args)
 	default:
@@ -115,6 +138,27 @@ Commands:
                        send a text message (JSON)
   send-photo --chat X --file /path/img.jpg [--caption "..."]
                        send a photo (JSON)
+  settings             full account settings snapshot (JSON)
+  settings-profile [--first-name X] [--last-name Y] [--about Z]
+                       update profile fields (JSON)
+  settings-username --username X
+                       set username (empty removes it) (JSON)
+  settings-privacy --key K --rule everybody|contacts|nobody
+                       [--allow 1,2] [--deny 3,4]
+                       set a privacy rule (JSON)
+  settings-notify [--chat X] [--show-previews true|false]
+                       [--silent true|false] [--mute-until N]
+                       read or update notification settings (JSON)
+  settings-block --chat X
+                       block a peer (JSON)
+  settings-unblock --chat X
+                       unblock a peer (JSON)
+  settings-revoke --hash N
+                       terminate a session (JSON)
+  settings-photo --file /path/img.jpg
+                       set the profile photo (JSON)
+  settings-photo-delete
+                       delete the current profile photo (JSON)
   events [--limit N]   show recent real-time events (JSON)
 
 Configuration (environment):
@@ -457,5 +501,353 @@ func cmdEvents(args []string) error {
 		all = []events.Event{}
 	}
 	printJSON(map[string]any{"ok": true, "events": all})
+	return nil
+}
+
+// cmdSettings prints the full account settings snapshot (JSON).
+func cmdSettings(args []string) error {
+	fs := flag.NewFlagSet("settings", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	settings, err := c.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "settings": settings})
+	return nil
+}
+
+// setFlags returns the names of the flags actually passed on the command line.
+func setFlags(fs *flag.FlagSet) map[string]bool {
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	return set
+}
+
+// cmdSettingsProfile updates profile fields. Usage:
+// settings-profile [--first-name X] [--last-name Y] [--about Z]
+func cmdSettingsProfile(args []string) error {
+	fs := flag.NewFlagSet("settings-profile", flag.ContinueOnError)
+	firstName := fs.String("first-name", "", "new first name")
+	lastName := fs.String("last-name", "", "new last name (empty clears it)")
+	about := fs.String("about", "", "new bio (empty clears it)")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	set := setFlags(fs)
+	if len(set) == 0 {
+		return fmt.Errorf("settings-profile: set at least one of --first-name, --last-name, --about")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	upd := client.ProfileUpdate{}
+	if set["first-name"] {
+		upd.FirstName = firstName
+	}
+	if set["last-name"] {
+		upd.LastName = lastName
+	}
+	if set["about"] {
+		upd.About = about
+	}
+	prof, err := c.UpdateProfile(ctx, upd)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "profile": prof})
+	return nil
+}
+
+// cmdSettingsUsername sets the account username. Usage:
+// settings-username --username X (empty removes it)
+func cmdSettingsUsername(args []string) error {
+	fs := flag.NewFlagSet("settings-username", flag.ContinueOnError)
+	username := fs.String("username", "", "new username (empty removes it)")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if !setFlags(fs)["username"] {
+		return fmt.Errorf("settings-username: --username is required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	prof, err := c.UpdateUsername(ctx, *username)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "profile": prof})
+	return nil
+}
+
+// parseIDList parses a comma-separated list of int64 IDs.
+func parseIDList(s string) ([]int64, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil, nil
+	}
+	var out []int64
+	for _, part := range strings.Split(s, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(part, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid user ID %q", part)
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+// cmdSettingsPrivacy sets one privacy key's rule. Usage:
+// settings-privacy --key K --rule everybody|contacts|nobody [--allow 1,2] [--deny 3,4]
+func cmdSettingsPrivacy(args []string) error {
+	fs := flag.NewFlagSet("settings-privacy", flag.ContinueOnError)
+	key := fs.String("key", "", "privacy key (see: settings)")
+	rule := fs.String("rule", "", "everybody, contacts or nobody")
+	allow := fs.String("allow", "", "comma-separated user IDs to allow")
+	deny := fs.String("deny", "", "comma-separated user IDs to deny")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*key) == "" || strings.TrimSpace(*rule) == "" {
+		return fmt.Errorf("settings-privacy: --key and --rule are required")
+	}
+	allowIDs, err := parseIDList(*allow)
+	if err != nil {
+		return err
+	}
+	denyIDs, err := parseIDList(*deny)
+	if err != nil {
+		return err
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	updated, err := c.SetPrivacy(ctx, *key, *rule, allowIDs, denyIDs)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "key": *key, "privacy": updated})
+	return nil
+}
+
+// cmdSettingsNotify reads or updates notification settings. Usage:
+// settings-notify [--chat X] [--show-previews true|false]
+// [--silent true|false] [--mute-until N]
+// With no value flags it only prints the current settings.
+func cmdSettingsNotify(args []string) error {
+	fs := flag.NewFlagSet("settings-notify", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat username, phone or numeric ID (empty = global)")
+	showPreviews := fs.String("show-previews", "", "true or false")
+	silent := fs.String("silent", "", "true or false")
+	muteUntil := fs.Int("mute-until", 0, "unix time until which notifications are muted (0 = unmute)")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	set := setFlags(fs)
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if !set["show-previews"] && !set["silent"] && !set["mute-until"] {
+		cur, err := c.GetNotify(ctx, *chat)
+		if err != nil {
+			return err
+		}
+		printJSON(map[string]any{"ok": true, "peer": *chat, "notify": cur})
+		return nil
+	}
+	upd := client.NotifyUpdate{Peer: *chat}
+	if set["show-previews"] {
+		v, err := strconv.ParseBool(*showPreviews)
+		if err != nil {
+			return fmt.Errorf("--show-previews must be true or false")
+		}
+		upd.ShowPreviews = &v
+	}
+	if set["silent"] {
+		v, err := strconv.ParseBool(*silent)
+		if err != nil {
+			return fmt.Errorf("--silent must be true or false")
+		}
+		upd.Silent = &v
+	}
+	if set["mute-until"] {
+		upd.MuteUntil = muteUntil
+	}
+	updated, err := c.UpdateNotify(ctx, upd)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "peer": *chat, "notify": updated})
+	return nil
+}
+
+// cmdSettingsBlock blocks a peer. Usage: settings-block --chat X
+func cmdSettingsBlock(args []string) error {
+	return cmdSettingsBlockUnblock(args, "settings-block", true)
+}
+
+// cmdSettingsUnblock unblocks a peer. Usage: settings-unblock --chat X
+func cmdSettingsUnblock(args []string) error {
+	return cmdSettingsBlockUnblock(args, "settings-unblock", false)
+}
+
+func cmdSettingsBlockUnblock(args []string, name string, block bool) error {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat username, phone, t.me link or numeric chat ID")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*chat) == "" {
+		return fmt.Errorf("%s: --chat is required", name)
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if block {
+		ok, err := c.Block(ctx, *chat)
+		if err != nil {
+			return err
+		}
+		printJSON(map[string]any{"ok": true, "blocked": ok, "chat": *chat})
+		return nil
+	}
+	ok, err := c.Unblock(ctx, *chat)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "unblocked": ok, "chat": *chat})
+	return nil
+}
+
+// cmdSettingsRevoke terminates a session by hash. Usage:
+// settings-revoke --hash N
+func cmdSettingsRevoke(args []string) error {
+	fs := flag.NewFlagSet("settings-revoke", flag.ContinueOnError)
+	hash := fs.Int64("hash", 0, "session hash from: settings")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if *hash == 0 {
+		return fmt.Errorf("settings-revoke: --hash is required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	ok, err := c.RevokeSession(ctx, *hash)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "revoked": ok, "hash": *hash})
+	return nil
+}
+
+// cmdSettingsPhoto sets the profile photo. Usage:
+// settings-photo --file /path/img.jpg
+func cmdSettingsPhoto(args []string) error {
+	fs := flag.NewFlagSet("settings-photo", flag.ContinueOnError)
+	file := fs.String("file", "", "local image file to set as the profile photo")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*file) == "" {
+		return fmt.Errorf("settings-photo: --file is required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	id, err := c.SetProfilePhoto(ctx, *file)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "photo_id": id})
+	return nil
+}
+
+// cmdSettingsPhotoDelete deletes the current profile photo.
+func cmdSettingsPhotoDelete(args []string) error {
+	fs := flag.NewFlagSet("settings-photo-delete", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	id, err := c.DeleteProfilePhoto(ctx)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "photo_id": id})
 	return nil
 }

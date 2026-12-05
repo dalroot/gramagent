@@ -85,12 +85,15 @@ curl -H "Authorization: Bearer $(grep GRAMAGENT_API_TOKEN ~/.config/gramagent/.e
 ./gramagent read --chat @example --limit 5
 ./gramagent send --chat @example --text "hello from gramagent"
 ./gramagent send-photo --chat @example --file /tmp/photo.jpg --caption "hi"
+./gramagent settings
+./gramagent settings-profile --about "hello"
+./gramagent settings-privacy --key last_seen --rule contacts
 ./gramagent events --limit 10
 ```
 
-One-shot commands (`whoami`, `chats`, `read`, `send`) print JSON on
-stdout and need no running daemon — they open their own connection.
-`status` always exits 0 and reports the login state in JSON.
+One-shot commands (`whoami`, `chats`, `read`, `send`, `settings`)
+print JSON on stdout and need no running daemon — they open their own
+connection. `status` always exits 0 and reports the login state in JSON.
 
 ## Configuration
 
@@ -115,10 +118,10 @@ only allow proxied egress, where a direct MTProto dial is dropped.
 ## Layout
 
 ```
-cmd/gramagent/        CLI entrypoint (login, daemon, status, whoami, chats, read, send, events)
+cmd/gramagent/        CLI entrypoint (login, daemon, status, whoami, chats, read, send, events, settings)
 internal/config/      env + .env config, token generation (0600)
 internal/session/     MTProto session file storage (0600)
-internal/client/      gotd wrapper: status, dialogs, history, send
+internal/client/      gotd wrapper: status, dialogs, history, send, settings
 internal/auth/        phone-code login, QR login
 internal/api/         local HTTP API (127.0.0.1 only, Bearer token)
 internal/events/      real-time event sink (events.jsonl + ring buffer)

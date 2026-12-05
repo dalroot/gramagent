@@ -37,12 +37,22 @@ func New(addr, token string, c *client.Client, sink *events.Sink) *Server {
 	mux.HandleFunc("/read", s.handleRead)
 	mux.HandleFunc("/send", s.handleSend)
 	mux.HandleFunc("/send-photo", s.handleSendPhoto)
+	mux.HandleFunc("/settings", s.handleSettings)
+	mux.HandleFunc("/settings/profile", s.handleSettingsProfile)
+	mux.HandleFunc("/settings/username", s.handleSettingsUsername)
+	mux.HandleFunc("/settings/privacy", s.handleSettingsPrivacy)
+	mux.HandleFunc("/settings/notify", s.handleSettingsNotify)
+	mux.HandleFunc("/settings/block", s.handleSettingsBlock)
+	mux.HandleFunc("/settings/unblock", s.handleSettingsUnblock)
+	mux.HandleFunc("/settings/revoke-session", s.handleSettingsRevokeSession)
+	mux.HandleFunc("/settings/photo", s.handleSettingsPhoto)
+	mux.HandleFunc("/settings/photo-delete", s.handleSettingsPhotoDelete)
 	mux.HandleFunc("/events", s.handleEvents)
 	s.srv = &http.Server{
 		Addr:         addr,
 		Handler:      s.authMiddleware(mux),
 		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 30 * time.Second,
+		WriteTimeout: 120 * time.Second,
 	}
 	return s
 }
@@ -208,6 +218,284 @@ func (s *Server) handleSendPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message_id": id})
+}
+
+// handleSettings returns the full account snapshot: profile, privacy
+// rules, notification settings, sessions, blocked users, 2FA status.
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use GET")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	settings, err := s.client.Settings(ctx)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "settings": settings})
+}
+
+// handleSettingsProfile updates profile fields. Body:
+// {"first_name": "...", "last_name": "...", "about": "..."}.
+// Only the fields present are changed; at least one is required.
+func (s *Server) handleSettingsProfile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		FirstName *string `json:"first_name"`
+		LastName  *string `json:"last_name"`
+		About     *string `json:"about"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	prof, err := s.client.UpdateProfile(ctx, client.ProfileUpdate{
+		FirstName: req.FirstName,
+		LastName:  req.LastName,
+		About:     req.About,
+	})
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "profile": prof})
+}
+
+// handleSettingsUsername sets the account username. Body:
+// {"username": "..."}. An empty username removes it.
+func (s *Server) handleSettingsUsername(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Username *string `json:"username"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	if req.Username == nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "username is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	prof, err := s.client.UpdateUsername(ctx, *req.Username)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "profile": prof})
+}
+
+// handleSettingsPrivacy sets one privacy key's rule. Body:
+// {"key": "last_seen", "rule": "contacts", "allow": [123], "deny": [456]}.
+// rule is everybody, contacts or nobody.
+func (s *Server) handleSettingsPrivacy(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Key   string  `json:"key"`
+		Rule  string  `json:"rule"`
+		Allow []int64 `json:"allow"`
+		Deny  []int64 `json:"deny"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(req.Key) == "" || strings.TrimSpace(req.Rule) == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "key and rule are required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	rule, err := s.client.SetPrivacy(ctx, req.Key, req.Rule, req.Allow, req.Deny)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": req.Key, "privacy": rule})
+}
+
+// handleSettingsNotify reads or updates notification settings. Body:
+// {"peer": "...", "show_previews": true, "silent": false, "mute_until": 0}.
+// peer is empty for the global (users) default. With no value fields
+// it only returns the current settings.
+func (s *Server) handleSettingsNotify(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Peer         string `json:"peer"`
+		ShowPreviews *bool  `json:"show_previews"`
+		Silent       *bool  `json:"silent"`
+		MuteUntil    *int   `json:"mute_until"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	if req.ShowPreviews == nil && req.Silent == nil && req.MuteUntil == nil {
+		cur, err := s.client.GetNotify(ctx, req.Peer)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "peer": req.Peer, "notify": cur})
+		return
+	}
+	updated, err := s.client.UpdateNotify(ctx, client.NotifyUpdate{
+		Peer:         req.Peer,
+		ShowPreviews: req.ShowPreviews,
+		Silent:       req.Silent,
+		MuteUntil:    req.MuteUntil,
+	})
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "peer": req.Peer, "notify": updated})
+}
+
+// handleSettingsBlock adds a peer to the blocklist. Body: {"chat": "..."}.
+func (s *Server) handleSettingsBlock(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Chat string `json:"chat"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(req.Chat) == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "chat is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	ok, err := s.client.Block(ctx, req.Chat)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "blocked": ok, "chat": req.Chat})
+}
+
+// handleSettingsUnblock removes a peer from the blocklist.
+// Body: {"chat": "..."}.
+func (s *Server) handleSettingsUnblock(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Chat string `json:"chat"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(req.Chat) == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "chat is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	ok, err := s.client.Unblock(ctx, req.Chat)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "unblocked": ok, "chat": req.Chat})
+}
+
+// handleSettingsRevokeSession terminates one session by hash.
+// Body: {"hash": 123456789}. The current session cannot be revoked.
+func (s *Server) handleSettingsRevokeSession(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Hash int64 `json:"hash"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	if req.Hash == 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "hash is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	ok, err := s.client.RevokeSession(ctx, req.Hash)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revoked": ok, "hash": req.Hash})
+}
+
+// handleSettingsPhoto uploads a local image file and sets it as the
+// profile photo. Body: {"file": "/abs/path.jpg"}.
+func (s *Server) handleSettingsPhoto(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		File string `json:"file"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(req.File) == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "file is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	defer cancel()
+	id, err := s.client.SetProfilePhoto(ctx, req.File)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "photo_id": id})
+}
+
+// handleSettingsPhotoDelete deletes the current profile photo.
+func (s *Server) handleSettingsPhotoDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	id, err := s.client.DeleteProfilePhoto(ctx)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "photo_id": id})
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
