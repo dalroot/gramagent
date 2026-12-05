@@ -21,18 +21,21 @@ import (
 
 // Server is the local HTTP API server.
 type Server struct {
-	addr      string
-	token     string
-	client    *client.Client
-	events    *events.Sink
-	proxyPath string
-	srv       *http.Server
+	addr         string
+	token        string
+	client       *client.Client
+	events       *events.Sink
+	proxyPath    string
+	autoReadPath string
+	srv          *http.Server
 }
 
 // New builds a Server. The client must already be started by the daemon.
-// proxyPath is the proxy.json file (0600) the /proxy routes read/write.
-func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath string) *Server {
-	s := &Server{addr: addr, token: token, client: c, events: sink, proxyPath: proxyPath}
+// proxyPath is the proxy.json file (0600) the /proxy routes read/write;
+// autoReadPath is the auto-read.json file (0600) the /auto-read routes
+// read/write.
+func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, autoReadPath string) *Server {
+	s := &Server{addr: addr, token: token, client: c, events: sink, proxyPath: proxyPath, autoReadPath: autoReadPath}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/status", s.handleStatus)
 	mux.HandleFunc("/whoami", s.handleWhoami)
@@ -44,6 +47,7 @@ func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath stri
 	mux.HandleFunc("/proxy/clear", s.handleProxyClear)
 	mux.HandleFunc("/proxy/test", s.handleProxyTest)
 	mux.HandleFunc("/proxy/import", s.handleProxyImport)
+	mux.HandleFunc("/auto-read", s.handleAutoRead)
 	mux.HandleFunc("/settings", s.handleSettings)
 	mux.HandleFunc("/settings/profile", s.handleSettingsProfile)
 	mux.HandleFunc("/settings/username", s.handleSettingsUsername)
@@ -624,6 +628,45 @@ func (s *Server) handleProxyImport(w http.ResponseWriter, r *http.Request) {
 		"proxy": p.View(),
 		"note":  "applies on next daemon start",
 	})
+}
+
+// handleAutoRead returns the auto-read flag (GET) or sets it (POST).
+// POST body: {"enabled": true|false}. A change takes effect
+// immediately: the daemon re-reads the flag on every new message, so
+// no restart is needed.
+func (s *Server) handleAutoRead(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		enabled, err := config.LoadAutoRead(s.autoReadPath)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "auto_read_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "auto_read": map[string]any{"enabled": enabled}})
+	case http.MethodPost:
+		var req struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+			return
+		}
+		if req.Enabled == nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "enabled is required")
+			return
+		}
+		if err := config.SaveAutoRead(s.autoReadPath, *req.Enabled); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "auto_read_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        true,
+			"auto_read": map[string]any{"enabled": *req.Enabled},
+			"note":      "applies immediately, no restart needed",
+		})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use GET or POST")
+	}
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {

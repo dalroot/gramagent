@@ -300,10 +300,27 @@ daemon runs), oldest first.
       "from_name": "Alice",
       "message_id": 44,
       "text": "hello",
-      "out": false
+      "out": false,
+      "auto_read": true
     }
   ]
 }
+```
+
+`auto_read` is present and `true` when the daemon marked that message
+as read on arrival (auto-read enabled and the read succeeded).
+
+## `GET /auto-read` / `POST /auto-read`
+
+The auto-read flag: when on (the default), the daemon marks every new
+incoming message as read as soon as it arrives, like a human client
+opening the chat. Outgoing (own) messages are never auto-read. The
+flag is stored in `auto-read.json` (0600) and takes effect
+immediately — no daemon restart needed. `POST` body:
+`{"enabled": true}`.
+
+```json
+{"ok": true, "auto_read": {"enabled": true}}
 ```
 
 ## Errors

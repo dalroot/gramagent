@@ -305,6 +305,65 @@ func (c *Client) History(ctx context.Context, peer string, limit int) ([]Message
 	return msgs, nil
 }
 
+// MarkRead marks the messages of a peer as read up to maxID, like
+// opening the chat in a Telegram client. It is best effort: callers
+// should log and ignore errors, never fail the surrounding work.
+// Channel peers use channels.readHistory; everyone else uses
+// messages.readHistory.
+func (c *Client) MarkRead(ctx context.Context, peer tg.InputPeerClass, maxID int) error {
+	if ch, ok := peer.(*tg.InputPeerChannel); ok {
+		_, err := c.api.ChannelsReadHistory(ctx, &tg.ChannelsReadHistoryRequest{
+			Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash},
+			MaxID:   maxID,
+		})
+		return err
+	}
+	_, err := c.api.MessagesReadHistory(ctx, &tg.MessagesReadHistoryRequest{
+		Peer:  peer,
+		MaxID: maxID,
+	})
+	return err
+}
+
+// ReadTarget extracts the peer, message ID and outgoing flag from a
+// new-message update's message. It returns false for message types
+// that carry no readable message.
+func ReadTarget(m tg.MessageClass) (tg.PeerClass, int, bool, bool) {
+	switch v := m.(type) {
+	case *tg.Message:
+		return v.PeerID, v.ID, v.Out, true
+	case *tg.MessageService:
+		return v.PeerID, v.ID, v.Out, true
+	default:
+		return nil, 0, false, false
+	}
+}
+
+// InputPeerForMessage builds the input peer for a message's peer using
+// the entities from the same update, which carry the access hashes.
+// It returns false when the peer cannot be resolved (unknown user or
+// channel not in the update's entities).
+func InputPeerForMessage(peer tg.PeerClass, e tg.Entities) (tg.InputPeerClass, bool) {
+	switch p := peer.(type) {
+	case *tg.PeerUser:
+		u := e.Users[p.UserID]
+		if u == nil {
+			return nil, false
+		}
+		return &tg.InputPeerUser{UserID: u.ID, AccessHash: u.AccessHash}, true
+	case *tg.PeerChat:
+		return &tg.InputPeerChat{ChatID: p.ChatID}, true
+	case *tg.PeerChannel:
+		ch := e.Channels[p.ChannelID]
+		if ch == nil {
+			return nil, false
+		}
+		return &tg.InputPeerChannel{ChannelID: ch.ID, AccessHash: ch.AccessHash}, true
+	default:
+		return nil, false
+	}
+}
+
 func parseMessages(res tg.MessagesMessagesClass) []Message {
 	var msgs []tg.MessageClass
 	switch v := res.(type) {

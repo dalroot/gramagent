@@ -10,6 +10,8 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"os"
+	"time"
 
 	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
@@ -44,15 +46,57 @@ func Run(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 
+	// The client is assigned below (client.New); the update handlers
+	// run only after it starts, so the closure always sees a live
+	// client.
+	var c *client.Client
+
+	// autoRead marks one new incoming message as read when auto-read
+	// is enabled. It is best effort by design: any failure is logged
+	// and never breaks the event loop. It returns true when the
+	// message was marked as read.
+	autoRead := func(ctx context.Context, e tg.Entities, m tg.MessageClass) bool {
+		if c == nil {
+			return false
+		}
+		enabled, err := config.LoadAutoRead(cfg.AutoReadPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "gramagent: auto-read: cannot read setting: %v\n", err)
+			return false
+		}
+		if !enabled {
+			return false
+		}
+		peer, id, out, ok := client.ReadTarget(m)
+		if !ok || out || id <= 0 {
+			return false
+		}
+		inputPeer, ok := client.InputPeerForMessage(peer, e)
+		if !ok {
+			return false
+		}
+		readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		if err := c.MarkRead(readCtx, inputPeer, id); err != nil {
+			fmt.Fprintf(os.Stderr, "gramagent: auto-read: mark read failed (chat %d msg %d): %v\n", peerID(peer), id, err)
+			return false
+		}
+		return true
+	}
+
 	dispatcher := tg.NewUpdateDispatcher()
 	dispatcher.OnNewMessage(func(ctx context.Context, e tg.Entities, u *tg.UpdateNewMessage) error {
+		read := autoRead(ctx, e, u.Message)
 		if ev, ok := events.NewMessageEvent(u, e); ok {
+			ev.AutoRead = read
 			_ = sink.Append(ev)
 		}
 		return nil
 	})
 	dispatcher.OnNewChannelMessage(func(ctx context.Context, e tg.Entities, u *tg.UpdateNewChannelMessage) error {
+		read := autoRead(ctx, e, u.Message)
 		if ev, ok := events.NewChannelMessageEvent(u, e); ok {
+			ev.AutoRead = read
 			_ = sink.Append(ev)
 		}
 		return nil
@@ -60,7 +104,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 
 	upd := updates.New(updates.Config{Handler: dispatcher})
 
-	c, err := client.New(cfg, storage, upd)
+	c, err = client.New(cfg, storage, upd)
 	if err != nil {
 		return err
 	}
@@ -79,7 +123,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 		_ = self // self is used by the API via /whoami; keep for logging below.
 
-		srv := api.New(cfg.APIAddr, cfg.APIToken, c, sink, cfg.ProxyPath)
+		srv := api.New(cfg.APIAddr, cfg.APIToken, c, sink, cfg.ProxyPath, cfg.AutoReadPath)
 		apiErr := make(chan error, 1)
 		go func() { apiErr <- srv.Start(ctx) }()
 
@@ -95,4 +139,18 @@ func Run(ctx context.Context, cfg config.Config) error {
 			return runErr
 		}
 	})
+}
+
+// peerID extracts the numeric ID from a peer (for logging only).
+func peerID(p tg.PeerClass) int64 {
+	switch v := p.(type) {
+	case *tg.PeerUser:
+		return v.UserID
+	case *tg.PeerChat:
+		return v.ChatID
+	case *tg.PeerChannel:
+		return v.ChannelID
+	default:
+		return 0
+	}
 }

@@ -27,6 +27,9 @@ type Event struct {
 	MessageID int       `json:"message_id"`
 	Text      string    `json:"text,omitempty"`
 	Out       bool      `json:"out"`
+	// AutoRead is true when the daemon marked this message as read on
+	// arrival (auto-read enabled and the read succeeded).
+	AutoRead bool `json:"auto_read,omitempty"`
 }
 
 // Sink appends events to a JSONL file and keeps the most recent ones

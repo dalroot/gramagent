@@ -8,6 +8,7 @@ API made for agents instead of humans.
 - One persistent MTProto connection (no login on every call)
 - Real-time new-message events (push, not polling)
 - Reads, sends and photos; reading a chat marks it as read, like a human opening it
+- Auto-read: every new incoming message is marked as read on arrival (toggle: `auto-read on|off`, API `GET/POST /auto-read`)
 - Full account settings — profile, privacy, notifications, sessions, blocked users (read + write)
 - Proxy support like Telegram Desktop: SOCKS5, HTTP, MTProto, plus `t.me/proxy` / `t.me/socks` link import
 - Local HTTP API on `127.0.0.1` only, Bearer-token authenticated
@@ -127,6 +128,7 @@ non-zero (except `status`, which always exits 0).
 | `proxy clear` | Remove the user proxy |
 | `proxy test` | Verify the proxy reaches Telegram (full MTProto handshake) |
 | `proxy import <link>` | Import from a `t.me/proxy`, `t.me/socks` or `tg://` link |
+| `auto-read on\|off\|status` | Auto-read new messages (default on, no restart needed) |
 | `settings` | Full account settings snapshot |
 | `settings-profile [--first-name X] [--last-name Y] [--about Z]` | Update profile fields |
 | `settings-username --username X` | Set username (empty removes it) |
@@ -159,6 +161,7 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `POST /proxy/clear` | Remove the user proxy |
 | `POST /proxy/test` | Verify the proxy reaches Telegram |
 | `POST /proxy/import` | Import a proxy from a share link |
+| `GET /auto-read` / `POST /auto-read` | Show / set the auto-read flag (default on, applies immediately) |
 | `GET /settings` | Full account settings snapshot |
 | `POST /settings/profile` | Update profile fields |
 | `POST /settings/username` | Set username |

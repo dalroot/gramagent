@@ -16,6 +16,8 @@
 //	read      read messages from a chat
 //	send      send a text message
 //	send-photo send a photo
+//	proxy     user proxy setting (SOCKS5, HTTP, MTProto)
+//	auto-read auto-read new messages (on/off/status)
 //	settings  full account settings (read and write)
 //	events    show recent real-time events
 //
@@ -87,6 +89,8 @@ func main() {
 		err = cmdSendPhoto(args)
 	case "proxy":
 		err = cmdProxy(args)
+	case "auto-read":
+		err = cmdAutoRead(args)
 	case "settings":
 		err = cmdSettings(args)
 	case "settings-profile":
@@ -148,6 +152,8 @@ Commands:
   proxy test           verify the proxy reaches Telegram (JSON)
   proxy import <t.me/proxy?...|t.me/socks?...|tg://...>
                        import a proxy from a share link (JSON)
+  auto-read on|off|status
+                       auto-read new messages (JSON; default on, no restart needed)
   settings             full account settings snapshot (JSON)
   settings-profile [--first-name X] [--last-name Y] [--about Z]
                        update profile fields (JSON)
@@ -603,6 +609,43 @@ func cmdProxyImport(args []string) error {
 		"note":  "applies on next daemon start (one-shot commands pick it up immediately)",
 	})
 	return nil
+}
+
+// cmdAutoRead manages the auto-read flag (the daemon marks every new
+// incoming message as read). Subcommands: on, off, status. The flag
+// is stored in auto-read.json (0600); a change takes effect
+// immediately with no daemon restart, because the daemon re-reads the
+// flag on every new message. Default is on (missing file = on).
+func cmdAutoRead(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("auto-read: a subcommand is required (on, off, status)")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "on", "off":
+		enabled := args[0] == "on"
+		if err := config.SaveAutoRead(cfg.AutoReadPath, enabled); err != nil {
+			return err
+		}
+		printJSON(map[string]any{
+			"ok":        true,
+			"auto_read": map[string]any{"enabled": enabled},
+			"note":      "applies immediately, no restart needed",
+		})
+		return nil
+	case "status":
+		enabled, err := config.LoadAutoRead(cfg.AutoReadPath)
+		if err != nil {
+			return err
+		}
+		printJSON(map[string]any{"ok": true, "auto_read": map[string]any{"enabled": enabled}})
+		return nil
+	default:
+		return fmt.Errorf("auto-read: unknown subcommand %q (on, off, status)", args[0])
+	}
 }
 
 // cmdEvents prints the most recent real-time events from events.jsonl.
