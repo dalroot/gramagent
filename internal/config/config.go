@@ -1,0 +1,204 @@
+// Package config loads GramAgent configuration.
+//
+// Configuration comes from environment variables, with an optional .env
+// file in the config directory as a fallback. Secrets (api_hash, API token)
+// are never printed or logged by this package.
+package config
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// Config holds all GramAgent runtime configuration.
+type Config struct {
+	// AppID and AppHash are the Telegram API credentials obtained from
+	// https://my.telegram.org. Each user must use their own; they are never
+	// bundled with the program.
+	AppID   int
+	AppHash string
+
+	// SessionPath is where the MTProto session is stored (0600).
+	SessionPath string
+	// APIAddr is the local HTTP API listen address. It must be a loopback
+	// address; anything else is rejected.
+	APIAddr string
+	// APIToken is the Bearer token for the local HTTP API.
+	APIToken string
+	// TokenPath is the file the API token is stored in (.env, 0600).
+	TokenPath string
+	// EventsPath is the JSONL file new-message events are appended to.
+	EventsPath string
+	// ConfigDir holds session + .env. DataDir holds events.
+	ConfigDir string
+	DataDir   string
+}
+
+// DefaultConfigDir returns ~/.config/gramagent.
+func DefaultConfigDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "gramagent"), nil
+}
+
+// DefaultDataDir returns ~/.local/share/gramagent.
+func DefaultDataDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "share", "gramagent"), nil
+}
+
+// Load reads configuration from the environment and the .env file.
+// It creates the config/data directories and generates an API token on
+// first run. It never fails when Telegram credentials are absent; call
+// Configured to check whether they are present.
+func Load() (Config, error) {
+	var cfg Config
+
+	if dir := os.Getenv("GRAMAGENT_CONFIG_DIR"); dir != "" {
+		cfg.ConfigDir = dir
+	} else {
+		dir, err := DefaultConfigDir()
+		if err != nil {
+			return cfg, fmt.Errorf("config dir: %w", err)
+		}
+		cfg.ConfigDir = dir
+	}
+	if dir := os.Getenv("GRAMAGENT_DATA_DIR"); dir != "" {
+		cfg.DataDir = dir
+	} else {
+		dir, err := DefaultDataDir()
+		if err != nil {
+			return cfg, fmt.Errorf("data dir: %w", err)
+		}
+		cfg.DataDir = dir
+	}
+	if err := os.MkdirAll(cfg.ConfigDir, 0o700); err != nil {
+		return cfg, fmt.Errorf("create config dir: %w", err)
+	}
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return cfg, fmt.Errorf("create data dir: %w", err)
+	}
+
+	// .env file in the config dir is the fallback source. Environment
+	// variables always win over .env values.
+	envFile := readDotEnv(filepath.Join(cfg.ConfigDir, ".env"))
+	get := func(key string) string {
+		if v := os.Getenv(key); v != "" {
+			return v
+		}
+		return envFile[key]
+	}
+
+	if v := get("GRAMAGENT_APP_ID"); v != "" {
+		id, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return cfg, fmt.Errorf("GRAMAGENT_APP_ID must be a number: %w", err)
+		}
+		cfg.AppID = id
+	}
+	cfg.AppHash = get("GRAMAGENT_APP_HASH")
+
+	if v := os.Getenv("GRAMAGENT_SESSION"); v != "" {
+		cfg.SessionPath = v
+	} else {
+		cfg.SessionPath = filepath.Join(cfg.ConfigDir, "session")
+	}
+
+	cfg.APIAddr = get("GRAMAGENT_API_ADDR")
+	if cfg.APIAddr == "" {
+		cfg.APIAddr = "127.0.0.1:8089"
+	}
+
+	cfg.TokenPath = filepath.Join(cfg.ConfigDir, ".env")
+	cfg.APIToken = get("GRAMAGENT_API_TOKEN")
+	if cfg.APIToken == "" {
+		token, err := generateToken()
+		if err != nil {
+			return cfg, fmt.Errorf("generate API token: %w", err)
+		}
+		cfg.APIToken = token
+		if err := writeDotEnvValue(cfg.TokenPath, "GRAMAGENT_API_TOKEN", token); err != nil {
+			return cfg, fmt.Errorf("store API token: %w", err)
+		}
+	}
+
+	cfg.EventsPath = filepath.Join(cfg.DataDir, "events.jsonl")
+	return cfg, nil
+}
+
+// Configured reports whether Telegram API credentials are present.
+func (c Config) Configured() bool {
+	return c.AppID != 0 && c.AppHash != ""
+}
+
+// ValidateAddr rejects non-loopback API listen addresses.
+func (c Config) ValidateAddr() error {
+	host := c.APIAddr
+	if h, _, ok := strings.Cut(host, ":"); ok {
+		host = h
+	}
+	switch host {
+	case "127.0.0.1", "::1", "localhost":
+		return nil
+	default:
+		return fmt.Errorf("API address %q is not loopback; refusing to listen on a non-local address", c.APIAddr)
+	}
+}
+
+// readDotEnv parses a simple KEY=VALUE file. Missing file is not an error.
+func readDotEnv(path string) map[string]string {
+	out := map[string]string{}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		v = strings.Trim(v, `"'`)
+		if k != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// writeDotEnvValue sets one KEY=VALUE pair in a .env file (0600),
+// preserving the other lines.
+func writeDotEnvValue(path, key, value string) error {
+	existing := readDotEnv(path)
+	existing[key] = value
+
+	var b strings.Builder
+	for k, v := range existing {
+		fmt.Fprintf(&b, "%s=%s\n", k, v)
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o600)
+}
+
+// generateToken returns a random 32-byte hex token.
+func generateToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}

@@ -1,0 +1,365 @@
+// Package client wraps the gotd MTProto client with the operations
+// GramAgent needs: authorization status, dialogs, history, sending.
+//
+// All methods require a started client (see Client.Start) and an
+// authorized session, except Status, which reports the authorization
+// state itself.
+package client
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/gotd/td/telegram"
+	"github.com/gotd/td/telegram/auth"
+	"github.com/gotd/td/telegram/message"
+	"github.com/gotd/td/tg"
+
+	"github.com/dalroot/gramagent/internal/config"
+	"github.com/dalroot/gramagent/internal/version"
+)
+
+// Client is a thin wrapper around telegram.Client.
+type Client struct {
+	tg  *telegram.Client
+	api *tg.Client
+	cfg config.Config
+}
+
+// New builds a client. The update handler may be nil; in that case the
+// client runs in no-updates mode (suitable for one-shot commands).
+func New(cfg config.Config, storage telegram.SessionStorage, handler telegram.UpdateHandler) (*Client, error) {
+	if !cfg.Configured() {
+		return nil, fmt.Errorf("telegram API credentials are not configured (set GRAMAGENT_APP_ID and GRAMAGENT_APP_HASH)")
+	}
+	tgClient := telegram.NewClient(cfg.AppID, cfg.AppHash, telegram.Options{
+		SessionStorage: storage,
+		UpdateHandler:  handler,
+		Device: telegram.DeviceConfig{
+			DeviceModel:    "GramAgent",
+			SystemVersion:  "Linux",
+			AppVersion:     version.Version,
+			SystemLangCode: "en",
+			LangCode:       "en",
+		},
+	})
+	return &Client{tg: tgClient, cfg: cfg}, nil
+}
+
+// Start connects to Telegram. The context bounds startup only.
+func (c *Client) Start(ctx context.Context) error {
+	if err := c.tg.Start(ctx); err != nil {
+		return err
+	}
+	c.api = c.tg.API()
+	return nil
+}
+
+// Run runs the client until ctx is done or fn returns. Use for the daemon.
+func (c *Client) Run(ctx context.Context, fn func(ctx context.Context) error) error {
+	return c.tg.Run(ctx, func(ctx context.Context) error {
+		c.api = c.tg.API()
+		return fn(ctx)
+	})
+}
+
+// Close disconnects. It is safe to call more than once.
+func (c *Client) Close() error {
+	return c.tg.Close()
+}
+
+// API returns the raw MTProto invoker. Valid only while the client runs.
+func (c *Client) API() *tg.Client {
+	return c.api
+}
+
+// TG returns the underlying gotd client. Needed by the interactive login
+// flows, which drive authentication directly.
+func (c *Client) TG() *telegram.Client {
+	return c.tg
+}
+
+// Status reports the authorization state of the current session.
+func (c *Client) Status(ctx context.Context) (*auth.Status, error) {
+	return c.tg.Auth().Status(ctx)
+}
+
+// Self returns the logged-in user.
+func (c *Client) Self(ctx context.Context) (*tg.User, error) {
+	return c.tg.Self(ctx)
+}
+
+// User is the public shape of a Telegram user.
+type User struct {
+	ID        int64  `json:"id"`
+	FirstName string `json:"first_name,omitempty"`
+	LastName  string `json:"last_name,omitempty"`
+	Username  string `json:"username,omitempty"`
+	Phone     string `json:"phone,omitempty"`
+	Bot       bool   `json:"bot,omitempty"`
+}
+
+// FromTGUser converts a tg.User to the public shape.
+func FromTGUser(u *tg.User) User {
+	if u == nil {
+		return User{}
+	}
+	return User{
+		ID:        u.ID,
+		FirstName: u.FirstName,
+		LastName:  u.LastName,
+		Username:  u.Username,
+		Phone:     u.Phone,
+		Bot:       u.Bot,
+	}
+}
+
+// Dialog is one chat in the dialog list.
+type Dialog struct {
+	ID              int64  `json:"id"`
+	Type            string `json:"type"` // user | bot | chat | channel
+	Title           string `json:"title"`
+	Username        string `json:"username,omitempty"`
+	Unread          int    `json:"unread"`
+	LastMessageID   int    `json:"last_message_id,omitempty"`
+	LastMessageText string `json:"last_message_text,omitempty"`
+	LastMessageDate int64  `json:"last_message_date,omitempty"`
+}
+
+// Message is one message from a chat history.
+type Message struct {
+	ID     int    `json:"id"`
+	Date   int64  `json:"date"`
+	Text   string `json:"text,omitempty"`
+	Out    bool   `json:"out"`
+	FromID int64  `json:"from_id,omitempty"`
+	ChatID int64  `json:"chat_id"`
+}
+
+// Dialogs lists the most recent dialogs, newest first.
+func (c *Client) Dialogs(ctx context.Context, limit int) ([]Dialog, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	res, err := c.api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
+		Limit:      limit,
+		OffsetPeer: &tg.InputPeerEmpty{},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseDialogs(res), nil
+}
+
+func parseDialogs(res tg.MessagesDialogsClass) []Dialog {
+	var dialogs []tg.DialogClass
+	var msgs []tg.MessageClass
+	var chats []tg.ChatClass
+	var users []tg.UserClass
+
+	switch v := res.(type) {
+	case *tg.MessagesDialogs:
+		dialogs, msgs, chats, users = v.Dialogs, v.Messages, v.Chats, v.Users
+	case *tg.MessagesDialogsSlice:
+		dialogs, msgs, chats, users = v.Dialogs, v.Messages, v.Chats, v.Users
+	default:
+		return nil
+	}
+
+	usersByID := make(map[int64]*tg.User, len(users))
+	for _, u := range users {
+		if user, ok := u.(*tg.User); ok {
+			usersByID[user.ID] = user
+		}
+	}
+	chatsByID := make(map[int64]tg.ChatClass, len(chats))
+	for _, ch := range chats {
+		switch v := ch.(type) {
+		case *tg.Chat:
+			chatsByID[v.ID] = v
+		case *tg.Channel:
+			chatsByID[v.ID] = v
+		}
+	}
+	lastByID := make(map[int]*tg.Message, len(msgs))
+	for _, m := range msgs {
+		if msg, ok := m.(*tg.Message); ok {
+			lastByID[msg.ID] = msg
+		}
+	}
+
+	out := make([]Dialog, 0, len(dialogs))
+	for _, d := range dialogs {
+		dlg, ok := d.(*tg.Dialog)
+		if !ok {
+			continue
+		}
+		item := Dialog{
+			Unread:        dlg.UnreadCount,
+			LastMessageID: dlg.TopMessage,
+		}
+		switch peer := dlg.Peer.(type) {
+		case *tg.PeerUser:
+			item.Type = "user"
+			item.ID = peer.UserID
+			if u := usersByID[peer.UserID]; u != nil {
+				item.Title = userDisplayName(u)
+				item.Username = u.Username
+				if u.Bot {
+					item.Type = "bot"
+				}
+			}
+		case *tg.PeerChat:
+			item.Type = "chat"
+			item.ID = peer.ChatID
+			if ch, ok := chatsByID[peer.ChatID].(*tg.Chat); ok {
+				item.Title = ch.Title
+			}
+		case *tg.PeerChannel:
+			item.Type = "channel"
+			item.ID = peer.ChannelID
+			if ch, ok := chatsByID[peer.ChannelID].(*tg.Channel); ok {
+				item.Title = ch.Title
+				item.Username = ch.Username
+			}
+		default:
+			continue
+		}
+		if last := lastByID[dlg.TopMessage]; last != nil {
+			item.LastMessageText = last.Message
+			item.LastMessageDate = int64(last.Date)
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// History returns the most recent messages of a chat. peer may be a
+// username (with or without @), a phone number, or a deep link.
+func (c *Client) History(ctx context.Context, peer string, limit int) ([]Message, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	inputPeer, err := c.ResolvePeer(ctx, peer)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
+		Peer:  inputPeer,
+		Limit: limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseMessages(res), nil
+}
+
+func parseMessages(res tg.MessagesMessagesClass) []Message {
+	var msgs []tg.MessageClass
+	switch v := res.(type) {
+	case *tg.MessagesMessages:
+		msgs = v.Messages
+	case *tg.MessagesMessagesSlice:
+		msgs = v.Messages
+	default:
+		return nil
+	}
+	out := make([]Message, 0, len(msgs))
+	for _, m := range msgs {
+		msg, ok := m.(*tg.Message)
+		if !ok {
+			continue
+		}
+		out = append(out, Message{
+			ID:     msg.ID,
+			Date:   int64(msg.Date),
+			Text:   msg.Message,
+			Out:    msg.Out,
+			FromID: peerID(msg.FromID),
+			ChatID: peerID(msg.PeerID),
+		})
+	}
+	return out
+}
+
+// Send sends a text message to a chat and returns the sent message ID
+// (0 if Telegram did not report one).
+func (c *Client) Send(ctx context.Context, peer, text string) (int, error) {
+	if strings.TrimSpace(text) == "" {
+		return 0, fmt.Errorf("message text is empty")
+	}
+	sender := message.NewSender(c.api)
+	upd, err := sender.Resolve(resolveTarget(peer)).CloneBuilder().Text(ctx, text)
+	if err != nil {
+		return 0, err
+	}
+	return extractSentMessageID(upd), nil
+}
+
+// ResolvePeer resolves a username, phone number or deep link to an
+// input peer usable by raw API calls.
+func (c *Client) ResolvePeer(ctx context.Context, target string) (tg.InputPeerClass, error) {
+	sender := message.NewSender(c.api)
+	target = strings.TrimSpace(target)
+	if strings.HasPrefix(target, "+") {
+		return sender.ResolvePhone(target).AsInputPeer(ctx)
+	}
+	return sender.Resolve(resolveTarget(target)).AsInputPeer(ctx)
+}
+
+// resolveTarget strips a leading @ and the t.me/ prefix.
+func resolveTarget(target string) string {
+	target = strings.TrimSpace(target)
+	target = strings.TrimPrefix(target, "@")
+	target = strings.TrimPrefix(target, "https://t.me/")
+	target = strings.TrimPrefix(target, "http://t.me/")
+	target = strings.TrimPrefix(target, "t.me/")
+	return target
+}
+
+func extractSentMessageID(upd tg.UpdatesClass) int {
+	var list []tg.UpdateClass
+	switch u := upd.(type) {
+	case *tg.Updates:
+		list = u.Updates
+	case *tg.UpdatesCombined:
+		list = u.Updates
+	default:
+		return 0
+	}
+	for _, e := range list {
+		switch m := e.(type) {
+		case *tg.UpdateNewMessage:
+			if msg, ok := m.Message.(*tg.Message); ok {
+				return msg.ID
+			}
+		case *tg.UpdateNewChannelMessage:
+			if msg, ok := m.Message.(*tg.Message); ok {
+				return msg.ID
+			}
+		}
+	}
+	return 0
+}
+
+func peerID(p tg.PeerClass) int64 {
+	switch v := p.(type) {
+	case *tg.PeerUser:
+		return v.UserID
+	case *tg.PeerChat:
+		return v.ChatID
+	case *tg.PeerChannel:
+		return v.ChannelID
+	default:
+		return 0
+	}
+}
+
+func userDisplayName(u *tg.User) string {
+	name := strings.TrimSpace(strings.TrimSpace(u.FirstName) + " " + strings.TrimSpace(u.LastName))
+	if name == "" {
+		name = u.Username
+	}
+	return name
+}
