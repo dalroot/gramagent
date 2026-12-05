@@ -36,6 +36,7 @@ func New(addr, token string, c *client.Client, sink *events.Sink) *Server {
 	mux.HandleFunc("/chats", s.handleChats)
 	mux.HandleFunc("/read", s.handleRead)
 	mux.HandleFunc("/send", s.handleSend)
+	mux.HandleFunc("/send-photo", s.handleSendPhoto)
 	mux.HandleFunc("/events", s.handleEvents)
 	s.srv = &http.Server{
 		Addr:         addr,
@@ -171,6 +172,37 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	id, err := s.client.Send(ctx, req.Chat, req.Text)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message_id": id})
+}
+
+// handleSendPhoto uploads a local image file and sends it as a photo.
+// Body: {"chat": "...", "file": "/abs/path.jpg", "caption": "..."}.
+// The file path is read by the daemon on this machine.
+func (s *Server) handleSendPhoto(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Chat    string `json:"chat"`
+		File    string `json:"file"`
+		Caption string `json:"caption"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(req.Chat) == "" || strings.TrimSpace(req.File) == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "chat and file are required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	defer cancel()
+	id, err := s.client.SendPhoto(ctx, req.Chat, req.File, req.Caption)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return

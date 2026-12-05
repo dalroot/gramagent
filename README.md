@@ -84,6 +84,7 @@ curl -H "Authorization: Bearer $(grep GRAMAGENT_API_TOKEN ~/.config/gramagent/.e
 ./gramagent chats --limit 10
 ./gramagent read --chat @example --limit 5
 ./gramagent send --chat @example --text "hello from gramagent"
+./gramagent send-photo --chat @example --file /tmp/photo.jpg --caption "hi"
 ./gramagent events --limit 10
 ```
 

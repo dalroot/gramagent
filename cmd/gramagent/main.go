@@ -80,6 +80,8 @@ func main() {
 		err = cmdRead(args)
 	case "send":
 		err = cmdSend(args)
+	case "send-photo":
+		err = cmdSendPhoto(args)
 	case "events":
 		err = cmdEvents(args)
 	default:
@@ -111,6 +113,8 @@ Commands:
                        read messages from a chat (JSON)
   send --chat X --text "..."
                        send a text message (JSON)
+  send-photo --chat X --file /path/img.jpg [--caption "..."]
+                       send a photo (JSON)
   events [--limit N]   show recent real-time events (JSON)
 
 Configuration (environment):
@@ -369,6 +373,37 @@ func cmdSend(args []string) error {
 	}
 	defer c.Close()
 	id, err := c.Send(ctx, *chat, *text)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "message_id": id})
+	return nil
+}
+
+// cmdSendPhoto sends a photo. Usage:
+// send-photo --chat X --file /path/img.jpg [--caption "..."]
+func cmdSendPhoto(args []string) error {
+	fs := flag.NewFlagSet("send-photo", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat username, phone, t.me link or numeric chat ID")
+	file := fs.String("file", "", "local image file to send")
+	caption := fs.String("caption", "", "photo caption")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*chat) == "" || strings.TrimSpace(*file) == "" {
+		return fmt.Errorf("send-photo: --chat and --file are required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	id, err := c.SendPhoto(ctx, *chat, *file, *caption)
 	if err != nil {
 		return err
 	}

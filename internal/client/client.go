@@ -9,6 +9,8 @@ package client
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -16,6 +18,8 @@ import (
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/dcs"
 	"github.com/gotd/td/telegram/message"
+	"github.com/gotd/td/telegram/message/styling"
+	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 
 	"github.com/dalroot/gramagent/internal/config"
@@ -314,8 +318,49 @@ func (c *Client) Send(ctx context.Context, peer, text string) (int, error) {
 	if strings.TrimSpace(text) == "" {
 		return 0, fmt.Errorf("message text is empty")
 	}
+	inputPeer, err := c.ResolvePeer(ctx, peer)
+	if err != nil {
+		return 0, err
+	}
 	sender := message.NewSender(c.api)
-	upd, err := sender.Resolve(resolveTarget(peer)).CloneBuilder().Text(ctx, text)
+	upd, err := sender.To(inputPeer).CloneBuilder().Text(ctx, text)
+	if err != nil {
+		return 0, err
+	}
+	return extractSentMessageID(upd), nil
+}
+
+// SendPhoto uploads a local image file and sends it as a photo,
+// optionally with a caption. Returns the sent message ID (0 if
+// Telegram did not report one).
+func (c *Client) SendPhoto(ctx context.Context, peer, filePath, caption string) (int, error) {
+	inputPeer, err := c.ResolvePeer(ctx, peer)
+	if err != nil {
+		return 0, err
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	if info.Size() == 0 {
+		return 0, fmt.Errorf("file is empty: %s", filePath)
+	}
+	up := uploader.NewUploader(c.api)
+	inputFile, err := up.Upload(ctx, uploader.NewUpload(filepath.Base(filePath), f, info.Size()))
+	if err != nil {
+		return 0, err
+	}
+	sender := message.NewSender(c.api)
+	var opts []styling.StyledTextOption
+	if strings.TrimSpace(caption) != "" {
+		opts = []styling.StyledTextOption{styling.Plain(caption)}
+	}
+	upd, err := sender.To(inputPeer).CloneBuilder().UploadedPhoto(ctx, inputFile, opts...)
 	if err != nil {
 		return 0, err
 	}

@@ -113,6 +113,22 @@ Response:
 
 `message_id` is 0 if Telegram did not report one.
 
+## `POST /send-photo`
+
+Upload a local image file and send it as a photo. Body:
+
+```json
+{"chat": "@example", "file": "/abs/path.jpg", "caption": "hello"}
+```
+
+`file` is a path the daemon can read on this machine. Response:
+
+```json
+{"ok": true, "message_id": 43}
+```
+
+`message_id` is 0 if Telegram did not report one.
+
 ## `GET /events?limit=50`
 
 The most recent real-time events (new messages received while the
