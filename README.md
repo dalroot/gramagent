@@ -42,20 +42,10 @@ export PATH=$HOME/.local/go/bin:$PATH
 
 ## Quickstart
 
-1. Get your own API credentials at <https://my.telegram.org> → API
-   development tools. You get an `api_id` and an `api_hash`. **Use a
-   dedicated phone number for GramAgent. Never test on your main
-   Telegram account.**
-
-2. Export them (or put them in `~/.config/gramagent/.env`):
-
-```sh
-export GRAMAGENT_APP_ID=123456
-export GRAMAGENT_APP_HASH=0123456789abcdef0123456789abcdef
-```
-
-3. Log in once (phone code or QR). This creates the session file at
-   `~/.config/gramagent/session` (0600):
+1. Log in once (phone code or QR). GramAgent ships with its own API
+   credentials (registered for the GramAgent app), so no setup is
+   needed — just like Telegram Desktop. This creates the session file
+   at `~/.config/gramagent/session` (0600):
 
 ```sh
 ./gramagent login --phone +1234567890
@@ -63,7 +53,18 @@ export GRAMAGENT_APP_HASH=0123456789abcdef0123456789abcdef
 ./gramagent login --qr
 ```
 
-4. Run the daemon:
+   **Use a dedicated phone number for GramAgent. Never test on your
+   main Telegram account.**
+
+   To use your own API credentials instead, export them (or put them
+   in `~/.config/gramagent/.env`):
+
+```sh
+export GRAMAGENT_APP_ID=123456
+export GRAMAGENT_APP_HASH=0123456789abcdef0123456789abcdef
+```
+
+2. Run the daemon:
 
 ```sh
 ./gramagent daemon
@@ -72,7 +73,7 @@ export GRAMAGENT_APP_HASH=0123456789abcdef0123456789abcdef
 The local API listens on `127.0.0.1:8089`. The Bearer token is stored
 in `~/.config/gramagent/.env` (`GRAMAGENT_API_TOKEN`, 0600).
 
-5. Use it:
+3. Use it:
 
 ```sh
 curl -H "Authorization: Bearer $(grep GRAMAGENT_API_TOKEN ~/.config/gramagent/.env | cut -d= -f2)" \
@@ -92,8 +93,8 @@ stdout and need no running daemon — they open their own connection.
 
 | Variable | Default | Description |
 |---|---|---|
-| `GRAMAGENT_APP_ID` | — | Telegram `api_id` (required) |
-| `GRAMAGENT_APP_HASH` | — | Telegram `api_hash` (required) |
+| `GRAMAGENT_APP_ID` | built-in | Telegram `api_id` (override to use your own app) |
+| `GRAMAGENT_APP_HASH` | built-in | Telegram `api_hash` (override to use your own app) |
 | `GRAMAGENT_SESSION` | `~/.config/gramagent/session` | Session file |
 | `GRAMAGENT_API_ADDR` | `127.0.0.1:8089` | Local API address (loopback only) |
 | `GRAMAGENT_API_TOKEN` | generated | Local API Bearer token |
@@ -127,8 +128,10 @@ Telegram's [API Terms of Service](https://core.telegram.org/api/terms)
 explicitly welcome developers to build Telegram-like apps free of
 charge, with conditions. GramAgent is designed to comply:
 
-- **Your own `api_id`.** Every user registers their own app at
-  my.telegram.org. No credentials are bundled with GramAgent.
+- **Its own `api_id`.** GramAgent ships with API credentials
+  registered for the GramAgent app itself at my.telegram.org — like
+  Telegram Desktop ships with its own. Users may override them with
+  their own app's credentials.
 - **Unofficial.** GramAgent is presented as an unofficial client. It
   does not use the word "Telegram" in its name and does not use the
   official Telegram logo.

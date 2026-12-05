@@ -78,7 +78,7 @@ models on Telegram data (Telegram API Terms §1.5 forbids the last one).
 6. README + architecture docs + MIT license
 
 Verified: `go build`, `go vet`, `gofmt` clean; CLI works with no credentials.
-Not yet live-tested against Telegram (needs the owner's `api_id`/`api_hash` and a dedicated number).
+Not yet live-tested against Telegram (needs only a dedicated number — API credentials are built in).
 
 Known gaps, accepted as next work — not as a rebrand:
 
@@ -97,7 +97,7 @@ Known gaps, accepted as next work — not as a rebrand:
 ## 7. Risks and honest limits
 
 - **Ban risk is real.** Telegram watches unofficial clients. Spam, flood, mass joins, and bulk scraping get accounts banned. GramAgent must behave like a careful human, with rate limits and flood-wait handling — and it must never be used on a main account. (Recommended: a dedicated number/account.) Warm-up is not a way around anti-abuse limits; the product is designed around legitimate use, rate limits, and the account owner's consent.
-- **ToS.** Third-party clients are explicitly allowed by Telegram's API Terms, but with conditions: own `api_id`, no "Telegram" in the name without "Unofficial", no official logo, no actions on behalf of users without consent, no AI training on Telegram data.
+- **ToS.** Third-party clients are explicitly allowed by Telegram's API Terms, but with conditions: its own `api_id` (GramAgent ships with one registered for the app), no "Telegram" in the name without "Unofficial", no official logo, no actions on behalf of users without consent, no AI training on Telegram data.
 - **Thin moat.** A developer can combine Telethon + a daemon + a queue and build much of this. The defense is not the connection — it is reliability, the full client experience, MCP, permissions, and packaging. Anyone can ship a wrapper; few will maintain a client that runs for six months without losing an event or endangering a session.
 - **gotd maturity.** gotd is the best Go option, but reconnect, update synchronization, and session recovery will eat real development time.
 - **Trust.** The daemon holds a full user session. Session storage and the local API token must be locked down (localhost-only, token auth, `0600` files) — encryption and scopes come in Phase 4.

@@ -114,8 +114,8 @@ Commands:
   events [--limit N]   show recent real-time events (JSON)
 
 Configuration (environment):
-  GRAMAGENT_APP_ID     Telegram api_id from https://my.telegram.org
-  GRAMAGENT_APP_HASH   Telegram api_hash from https://my.telegram.org
+  GRAMAGENT_APP_ID     Telegram api_id (optional: built-in default)
+  GRAMAGENT_APP_HASH   Telegram api_hash (optional: built-in default)
   GRAMAGENT_SESSION    session file (default ~/.config/gramagent/session)
   GRAMAGENT_API_ADDR   local API address (default 127.0.0.1:8089)
   GRAMAGENT_API_TOKEN  local API token (generated on first run)

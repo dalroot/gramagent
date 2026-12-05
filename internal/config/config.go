@@ -17,9 +17,11 @@ import (
 
 // Config holds all GramAgent runtime configuration.
 type Config struct {
-	// AppID and AppHash are the Telegram API credentials obtained from
-	// https://my.telegram.org. Each user must use their own; they are never
-	// bundled with the program.
+	// AppID and AppHash identify the GramAgent application to Telegram.
+	// They default to the GramAgent app's own credentials (registered at
+	// https://my.telegram.org for this project), so users can log in
+	// with just a phone number + code, like Telegram Desktop. Set
+	// GRAMAGENT_APP_ID / GRAMAGENT_APP_HASH to use your own app instead.
 	AppID   int
 	AppHash string
 
@@ -56,6 +58,17 @@ func DefaultDataDir() (string, error) {
 	}
 	return filepath.Join(home, ".local", "share", "gramagent"), nil
 }
+
+// DefaultAppID and DefaultAppHash are the GramAgent application's own
+// Telegram API credentials, registered at https://my.telegram.org for
+// the GramAgent app. Like Telegram Desktop, which ships with its own
+// credentials baked in, GramAgent uses these by default; they identify
+// the application, not any user account. Override with
+// GRAMAGENT_APP_ID / GRAMAGENT_APP_HASH to use your own app.
+const (
+	DefaultAppID   = 36519791
+	DefaultAppHash = "86fc2a652476a514d2b8c46112cfb649"
+)
 
 // Load reads configuration from the environment and the .env file.
 // It creates the config/data directories and generates an API token on
@@ -105,8 +118,13 @@ func Load() (Config, error) {
 			return cfg, fmt.Errorf("GRAMAGENT_APP_ID must be a number: %w", err)
 		}
 		cfg.AppID = id
+	} else {
+		cfg.AppID = DefaultAppID
 	}
 	cfg.AppHash = get("GRAMAGENT_APP_HASH")
+	if cfg.AppHash == "" {
+		cfg.AppHash = DefaultAppHash
+	}
 
 	if v := os.Getenv("GRAMAGENT_SESSION"); v != "" {
 		cfg.SessionPath = v

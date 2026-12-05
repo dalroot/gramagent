@@ -139,9 +139,10 @@ envelope: `{"ok": true, ...}` or
 
 - API binds loopback only (config rejects anything else).
 - Random 32-byte hex Bearer token, stored in `.env` (0600).
-- `api_id`/`api_hash` come from env/`.env` only, never logged, never
-  returned by the API, never stored in git (`.gitignore` covers
-  `.env`, session files, `events.jsonl`, binaries).
+- `api_id`/`api_hash` default to the GramAgent app's own credentials
+  (in source, like Telegram Desktop); overrides come from env/`.env`,
+  never logged, never returned by the API, never stored in git
+  (`.gitignore` covers `.env`, session files, `events.jsonl`, binaries).
 - Session file 0600, config dir 0700.
 
 ## 11. Build & verify
