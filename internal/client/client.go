@@ -9,6 +9,7 @@ package client
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/gotd/td/telegram"
@@ -242,7 +243,12 @@ func parseDialogs(res tg.MessagesDialogsClass) []Dialog {
 }
 
 // History returns the most recent messages of a chat. peer may be a
-// username (with or without @), a phone number, or a deep link.
+// username (with or without @), a phone number, a deep link, or a
+// numeric chat ID from the dialog list.
+//
+// Reading a chat marks it as read, exactly like opening it in a
+// Telegram client: the sender sees the messages as seen. A failed
+// mark must not fail the read itself, so it is best effort.
 func (c *Client) History(ctx context.Context, peer string, limit int) ([]Message, error) {
 	if limit <= 0 {
 		limit = 20
@@ -258,7 +264,20 @@ func (c *Client) History(ctx context.Context, peer string, limit int) ([]Message
 	if err != nil {
 		return nil, err
 	}
-	return parseMessages(res), nil
+	msgs := parseMessages(res)
+	if len(msgs) > 0 {
+		maxID := 0
+		for _, m := range msgs {
+			if m.ID > maxID {
+				maxID = m.ID
+			}
+		}
+		_, _ = c.api.MessagesReadHistory(ctx, &tg.MessagesReadHistoryRequest{
+			Peer:  inputPeer,
+			MaxID: maxID,
+		})
+	}
+	return msgs, nil
 }
 
 func parseMessages(res tg.MessagesMessagesClass) []Message {
@@ -303,15 +322,59 @@ func (c *Client) Send(ctx context.Context, peer, text string) (int, error) {
 	return extractSentMessageID(upd), nil
 }
 
-// ResolvePeer resolves a username, phone number or deep link to an
-// input peer usable by raw API calls.
+// ResolvePeer resolves a username, phone number, deep link or numeric
+// chat ID to an input peer usable by raw API calls.
 func (c *Client) ResolvePeer(ctx context.Context, target string) (tg.InputPeerClass, error) {
 	sender := message.NewSender(c.api)
 	target = strings.TrimSpace(target)
 	if strings.HasPrefix(target, "+") {
 		return sender.ResolvePhone(target).AsInputPeer(ctx)
 	}
+	if id, err := strconv.ParseInt(target, 10, 64); err == nil {
+		return c.resolveByID(ctx, id)
+	}
 	return sender.Resolve(resolveTarget(target)).AsInputPeer(ctx)
+}
+
+// resolveByID resolves a numeric chat ID from the dialog list, where
+// the access hash is known. A bare number is otherwise treated as a
+// phone number by the sender resolver, so IDs need this path.
+func (c *Client) resolveByID(ctx context.Context, id int64) (tg.InputPeerClass, error) {
+	res, err := c.api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
+		Limit:      100,
+		OffsetPeer: &tg.InputPeerEmpty{},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var users []tg.UserClass
+	var chats []tg.ChatClass
+	switch v := res.(type) {
+	case *tg.MessagesDialogs:
+		users, chats = v.Users, v.Chats
+	case *tg.MessagesDialogsSlice:
+		users, chats = v.Users, v.Chats
+	default:
+		return nil, fmt.Errorf("chat %d is not in the dialog list", id)
+	}
+	for _, u := range users {
+		if user, ok := u.(*tg.User); ok && user.ID == id {
+			return &tg.InputPeerUser{UserID: user.ID, AccessHash: user.AccessHash}, nil
+		}
+	}
+	for _, ch := range chats {
+		switch chat := ch.(type) {
+		case *tg.Chat:
+			if chat.ID == id {
+				return &tg.InputPeerChat{ChatID: chat.ID}, nil
+			}
+		case *tg.Channel:
+			if chat.ID == id {
+				return &tg.InputPeerChannel{ChannelID: chat.ID, AccessHash: chat.AccessHash}, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("chat %d is not in the dialog list", id)
 }
 
 // resolveTarget strips a leading @ and the t.me/ prefix.

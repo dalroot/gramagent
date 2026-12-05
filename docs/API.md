@@ -75,7 +75,11 @@ Recent dialogs, newest first.
 ## `GET /read?chat=<name>&limit=20`
 
 Messages from a chat. `chat` is a username (with or without `@`), a
-phone number (`+...`), or a `t.me/` link.
+phone number (`+...`), a `t.me/` link, or a numeric chat ID from the
+dialog list.
+
+Reading a chat marks its messages as read, exactly like opening it
+in a Telegram client — the sender sees them as seen.
 
 ```json
 {
