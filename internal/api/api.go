@@ -15,21 +15,24 @@ import (
 	"time"
 
 	"github.com/dalroot/gramagent/internal/client"
+	"github.com/dalroot/gramagent/internal/config"
 	"github.com/dalroot/gramagent/internal/events"
 )
 
 // Server is the local HTTP API server.
 type Server struct {
-	addr   string
-	token  string
-	client *client.Client
-	events *events.Sink
-	srv    *http.Server
+	addr      string
+	token     string
+	client    *client.Client
+	events    *events.Sink
+	proxyPath string
+	srv       *http.Server
 }
 
 // New builds a Server. The client must already be started by the daemon.
-func New(addr, token string, c *client.Client, sink *events.Sink) *Server {
-	s := &Server{addr: addr, token: token, client: c, events: sink}
+// proxyPath is the proxy.json file (0600) the /proxy routes read/write.
+func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath string) *Server {
+	s := &Server{addr: addr, token: token, client: c, events: sink, proxyPath: proxyPath}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/status", s.handleStatus)
 	mux.HandleFunc("/whoami", s.handleWhoami)
@@ -37,6 +40,10 @@ func New(addr, token string, c *client.Client, sink *events.Sink) *Server {
 	mux.HandleFunc("/read", s.handleRead)
 	mux.HandleFunc("/send", s.handleSend)
 	mux.HandleFunc("/send-photo", s.handleSendPhoto)
+	mux.HandleFunc("/proxy", s.handleProxy)
+	mux.HandleFunc("/proxy/clear", s.handleProxyClear)
+	mux.HandleFunc("/proxy/test", s.handleProxyTest)
+	mux.HandleFunc("/proxy/import", s.handleProxyImport)
 	mux.HandleFunc("/settings", s.handleSettings)
 	mux.HandleFunc("/settings/profile", s.handleSettingsProfile)
 	mux.HandleFunc("/settings/username", s.handleSettingsUsername)
@@ -496,6 +503,127 @@ func (s *Server) handleSettingsPhotoDelete(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "photo_id": id})
+}
+
+// handleProxy returns the current user proxy setting (GET, secrets
+// masked) or sets it (POST). POST body:
+// {"type": "socks5"|"http"|"mtproto", "host": "...", "port": 443,
+//
+//	"username": "...", "password": "...", "secret": "..."}.
+//
+// A change applies on the next daemon start; the running daemon keeps
+// its existing connection.
+func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		p, err := config.LoadProxy(s.proxyPath)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "proxy_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "proxy": p.View()})
+	case http.MethodPost:
+		var req struct {
+			Type     string `json:"type"`
+			Host     string `json:"host"`
+			Port     int    `json:"port"`
+			Username string `json:"username"`
+			Password string `json:"password"`
+			Secret   string `json:"secret"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+			return
+		}
+		p := config.ProxyConfig{
+			Type:     config.ProxyType(strings.ToLower(strings.TrimSpace(req.Type))),
+			Host:     strings.TrimSpace(req.Host),
+			Port:     req.Port,
+			Username: req.Username,
+			Password: req.Password,
+			Secret:   strings.TrimSpace(req.Secret),
+		}
+		if err := config.SaveProxy(s.proxyPath, p); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":    true,
+			"proxy": p.View(),
+			"note":  "applies on next daemon start",
+		})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use GET or POST")
+	}
+}
+
+// handleProxyClear removes the user proxy setting (POST).
+func (s *Server) handleProxyClear(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	if err := config.SaveProxy(s.proxyPath, config.ProxyConfig{Type: config.ProxyNone}); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "proxy_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"proxy": config.ProxyConfig{Type: config.ProxyNone}.View(),
+		"note":  "applies on next daemon start",
+	})
+}
+
+// handleProxyTest verifies the configured proxy can reach Telegram
+// (POST). It builds a throwaway client and performs the full MTProto
+// handshake; it never logs in and never touches the daemon's session.
+func (s *Server) handleProxyTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	p, err := config.LoadProxy(s.proxyPath)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "proxy_error", err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	if err := client.TestProxyConnection(ctx, s.client.AppID(), s.client.AppHash(), p); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "proxy_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "proxy": p.View(), "reachable": true})
+}
+
+// handleProxyImport imports a proxy from a share link (POST).
+// Body: {"link": "https://t.me/proxy?..."}.
+func (s *Server) handleProxyImport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Link string `json:"link"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	p, err := client.ParseProxyLink(req.Link)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if err := config.SaveProxy(s.proxyPath, p); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "proxy_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"proxy": p.View(),
+		"note":  "applies on next daemon start",
+	})
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {

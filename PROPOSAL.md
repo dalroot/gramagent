@@ -64,35 +64,44 @@ models on Telegram data (Telegram API Terms §1.5 forbids the last one).
 - **Language:** Go + `gotd/td` (most mature non-Python MTProto library; single static binary, easy cross-compile, contributor-friendly).
 - **Layout:** `cmd/gramagent` + `internal/{config, session, client, auth, api, events, daemon}` — modular, clean, extensible.
 - **Session:** one MTProto session file, `0600`, long-lived like Telegram Desktop's. (Long-lived is not guaranteed forever — sessions can be revoked; the client must handle re-login gracefully.)
-- **API:** HTTP on `127.0.0.1:8089`, Bearer token auth. Endpoints: `/status`, `/whoami`, `/chats`, `/read`, `/send`, `/events`.
+- **API:** HTTP on `127.0.0.1:8089`, Bearer token auth. Endpoints: `/status`, `/whoami`, `/chats`, `/read`, `/send`, `/send-photo`, `/proxy` (+ `/clear`, `/test`, `/import`), `/settings` (+ `/profile`, `/username`, `/privacy`, `/notify`, `/block`, `/unblock`, `/revoke-session`, `/photo`, `/photo-delete`), `/events`.
 - **Events:** append-only JSONL queue today; an event store with cursor + acknowledgment is the next step (see §6).
 - **Auth:** phone-code and QR login, implemented but only ever run by the account owner.
+- **Proxy:** environment egress proxy (HTTP CONNECT) plus a user proxy setting — SOCKS5, HTTP, MTProto — with `t.me/proxy` / `t.me/socks` link import and a full-handshake connectivity test.
 
-## 5. MVP scope — built (2026-12-04)
+## 5. MVP scope — built and live-tested (2026-12-05)
 
 1. Login (phone code + QR) and persistent session
 2. Daemon with always-on connection
 3. `status`, `whoami`, list chats
-4. Read and send messages
-5. Real-time event stream
-6. README + architecture docs + MIT license
+4. Read and send messages — reading marks them as read, like a human client
+5. Photo sending
+6. Full account settings, read + write (profile, username, privacy, notifications, sessions, blocked users, profile photo; 2FA status read-only)
+7. Proxy support: SOCKS5, HTTP, MTProto + share-link import + connectivity test
+8. Real-time event stream
+9. README + architecture docs + MIT license
 
-Verified: `go build`, `go vet`, `gofmt` clean; CLI works with no credentials.
-Not yet live-tested against Telegram (needs only a dedicated number — API credentials are built in).
+Verified live against a real Telegram account (dedicated number):
+login, daemon, chats/read/send/photo, read-marks-read (unread 5 → 0),
+settings snapshot + a write test (bio set and restored), proxy
+round-trip + dead-proxy dial proof + reconnect after clearing. A bot
+(GramAgent, @GramAgentClientBot) was created via BotFather from the
+account.
 
 Known gaps, accepted as next work — not as a rebrand:
 
 - Event reliability: no cursor/acknowledgment/dedup yet.
 - No MCP server yet.
 - No permission scopes, audit log, or session encryption at rest yet.
+- 2FA password change (SRP) not implemented; status read only.
 
 ## 6. Roadmap
 
-- **Phase 1 — Full client (done, MVP):** stable connection, auth, read/send, real-time events.
+- **Phase 1 — Full client (done, MVP, live-tested):** stable connection, auth, read/send/photo, read receipts, full settings, proxy support, real-time events.
 - **Phase 2 — Reliable events:** event store, cursor, acknowledgment, dedup, recovery after restart.
 - **Phase 3 — Agent integration:** MCP server, HTTP API, CLI, docs and examples for agents.
-- **Phase 4 — Security & permissions:** scoped access (which chats the agent may read/send in), audit logs, session encryption, explicit confirmation for sensitive operations.
-- **Phase 5 — Advanced client features:** multi-account, channel/group management, BotFather workflows, media.
+- **Phase 4 — Security & permissions:** scoped access (which chats the agent may read/send in), audit logs, session encryption, explicit confirmation for sensitive operations, 2FA password change (SRP).
+- **Phase 5 — Advanced client features:** multi-account, channel/group management, BotFather automation (create/manage bots via API), media download, message search/edit/delete/forward, event filters and webhooks, flood-wait-aware outbound queue.
 
 ## 7. Risks and honest limits
 
@@ -114,4 +123,4 @@ Known gaps, accepted as next work — not as a rebrand:
 
 ---
 
-*Project: GramAgent — by Tavana Mohammadi (dalroot). Status: MVP built (Go, gotd/td), not yet live-tested.*
+*Project: GramAgent — by Tavana Mohammadi (dalroot). Status: MVP built (Go, gotd/td) and live-tested on a dedicated account, 2026-12-05.*

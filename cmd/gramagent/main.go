@@ -85,6 +85,8 @@ func main() {
 		err = cmdSend(args)
 	case "send-photo":
 		err = cmdSendPhoto(args)
+	case "proxy":
+		err = cmdProxy(args)
 	case "settings":
 		err = cmdSettings(args)
 	case "settings-profile":
@@ -138,6 +140,14 @@ Commands:
                        send a text message (JSON)
   send-photo --chat X --file /path/img.jpg [--caption "..."]
                        send a photo (JSON)
+  proxy show           show the user proxy setting (JSON, secrets masked)
+  proxy set --type socks5|http|mtproto --host H --port P
+                       [--user U --pass W] [--secret S]
+                       set the user proxy (JSON; applies on next daemon start)
+  proxy clear          remove the user proxy (JSON)
+  proxy test           verify the proxy reaches Telegram (JSON)
+  proxy import <t.me/proxy?...|t.me/socks?...|tg://...>
+                       import a proxy from a share link (JSON)
   settings             full account settings snapshot (JSON)
   settings-profile [--first-name X] [--last-name Y] [--about Z]
                        update profile fields (JSON)
@@ -452,6 +462,146 @@ func cmdSendPhoto(args []string) error {
 		return err
 	}
 	printJSON(map[string]any{"ok": true, "message_id": id})
+	return nil
+}
+
+// cmdProxy manages the user proxy setting (Telegram Desktop-style
+// proxy: none, socks5, http, mtproto). Subcommands: show, set, clear,
+// test, import. The setting is stored in proxy.json (0600); a change
+// applies on the next daemon start (one-shot commands pick it up
+// immediately because they build a fresh client each run).
+func cmdProxy(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("proxy: a subcommand is required (show, set, clear, test, import)")
+	}
+	switch args[0] {
+	case "show":
+		return cmdProxyShow()
+	case "set":
+		return cmdProxySet(args[1:])
+	case "clear":
+		return cmdProxyClear()
+	case "test":
+		return cmdProxyTest()
+	case "import":
+		return cmdProxyImport(args[1:])
+	default:
+		return fmt.Errorf("proxy: unknown subcommand %q (show, set, clear, test, import)", args[0])
+	}
+}
+
+// proxyPath loads the config and returns the proxy file path.
+func proxyPath() (string, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return "", err
+	}
+	return cfg.ProxyPath, nil
+}
+
+func cmdProxyShow() error {
+	path, err := proxyPath()
+	if err != nil {
+		return err
+	}
+	p, err := config.LoadProxy(path)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "proxy": p.View()})
+	return nil
+}
+
+func cmdProxySet(args []string) error {
+	fs := flag.NewFlagSet("proxy set", flag.ContinueOnError)
+	typ := fs.String("type", "", "socks5, http or mtproto")
+	host := fs.String("host", "", "proxy host")
+	port := fs.Int("port", 0, "proxy port")
+	user := fs.String("user", "", "proxy username (socks5/http)")
+	pass := fs.String("pass", "", "proxy password (socks5/http)")
+	secret := fs.String("secret", "", "MTProto secret as hex (mtproto)")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	p := config.ProxyConfig{
+		Type:     config.ProxyType(strings.ToLower(strings.TrimSpace(*typ))),
+		Host:     strings.TrimSpace(*host),
+		Port:     *port,
+		Username: *user,
+		Password: *pass,
+		Secret:   strings.TrimSpace(*secret),
+	}
+	if err := p.Validate(); err != nil {
+		return fmt.Errorf("proxy set: %w", err)
+	}
+	path, err := proxyPath()
+	if err != nil {
+		return err
+	}
+	if err := config.SaveProxy(path, p); err != nil {
+		return err
+	}
+	printJSON(map[string]any{
+		"ok":    true,
+		"proxy": p.View(),
+		"note":  "applies on next daemon start (one-shot commands pick it up immediately)",
+	})
+	return nil
+}
+
+func cmdProxyClear() error {
+	path, err := proxyPath()
+	if err != nil {
+		return err
+	}
+	if err := config.SaveProxy(path, config.ProxyConfig{Type: config.ProxyNone}); err != nil {
+		return err
+	}
+	printJSON(map[string]any{
+		"ok":    true,
+		"proxy": config.ProxyConfig{Type: config.ProxyNone}.View(),
+		"note":  "applies on next daemon start",
+	})
+	return nil
+}
+
+func cmdProxyTest() error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	p, err := config.LoadProxy(cfg.ProxyPath)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := client.TestProxyConnection(ctx, cfg.AppID, cfg.AppHash, p); err != nil {
+		return fmt.Errorf("proxy test failed: %w", err)
+	}
+	printJSON(map[string]any{"ok": true, "proxy": p.View(), "reachable": true})
+	return nil
+}
+
+func cmdProxyImport(args []string) error {
+	if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
+		return fmt.Errorf("proxy import: a link is required (t.me/proxy?..., t.me/socks?..., tg://...)")
+	}
+	p, err := client.ParseProxyLink(args[0])
+	if err != nil {
+		return fmt.Errorf("proxy import: %w", err)
+	}
+	path, err := proxyPath()
+	if err != nil {
+		return err
+	}
+	if err := config.SaveProxy(path, p); err != nil {
+		return err
+	}
+	printJSON(map[string]any{
+		"ok":    true,
+		"proxy": p.View(),
+		"note":  "applies on next daemon start (one-shot commands pick it up immediately)",
+	})
 	return nil
 }
 

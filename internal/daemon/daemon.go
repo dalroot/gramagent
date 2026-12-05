@@ -79,7 +79,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 		_ = self // self is used by the API via /whoami; keep for logging below.
 
-		srv := api.New(cfg.APIAddr, cfg.APIToken, c, sink)
+		srv := api.New(cfg.APIAddr, cfg.APIToken, c, sink, cfg.ProxyPath)
 		apiErr := make(chan error, 1)
 		go func() { apiErr <- srv.Start(ctx) }()
 

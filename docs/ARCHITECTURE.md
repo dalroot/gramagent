@@ -36,6 +36,15 @@ dependency). On first run it generates a random 32-byte hex API token
 and stores it in `.env` (0600). It refuses non-loopback API addresses
 (`ValidateAddr`). Secrets are never logged.
 
+It also owns the user proxy setting (`proxy.json`, 0600, in the config
+directory): `LoadProxy` / `SaveProxy` / `Validate`, with
+`GRAMAGENT_PROXY_TYPE` (+ `_HOST`, `_PORT`, `_USER`, `_PASS`,
+`_SECRET`) as environment overrides. Secrets are never printed —
+`ProxyConfig.View()` exposes only `has_password` / `has_secret` flags.
+Portable layout: when a `tdata/` directory exists next to the
+executable, `DefaultConfigDir` / `DefaultDataDir` both return it, so
+all state (session, `.env`, `proxy.json`, events) lives in one folder.
+
 ### `internal/session`
 
 Thin wrapper around gotd's `session.FileStorage` (which already writes
@@ -50,7 +59,8 @@ The only package that talks to gotd directly (besides `auth` and
 
 - `New` — builds `telegram.NewClient` with `SessionStorage`,
   `UpdateHandler` (nil for one-shots, the updates manager for the
-  daemon) and a `DeviceConfig` identifying as GramAgent.
+  daemon), the DC resolver from the user proxy setting (see Proxy
+  below), and a `DeviceConfig` identifying as GramAgent.
 - `Start` / `Run` / `Close` — lifecycle. `Run` is the daemon path;
   `Start` is the one-shot path.
 - `Status` — `auth.Client.Status`, the source of truth for
@@ -58,14 +68,50 @@ The only package that talks to gotd directly (besides `auth` and
 - `Self` — `Client.Self`.
 - `Dialogs` — raw `MessagesGetDialogs`, parsed into `Dialog` values
   (user/bot/chat/channel, title, username, unread, last message).
-- `History` — peer resolution via `message.Sender.Resolve` +
-  `AsInputPeer`, then raw `MessagesGetHistory`, parsed into `Message`.
-- `Send` — `message.Sender.Resolve(...).CloneBuilder().Text(...)`,
-  with the sent message ID extracted from the returned updates
-  (best effort; 0 if Telegram did not report one).
+- `History` — peer resolution, then raw `MessagesGetHistory`, parsed
+  into `Message`. Reading marks the chat as read (`MessagesReadHistory`,
+  best effort) — exactly like opening it in a client.
+- `Send` — `message.Sender.To(...).CloneBuilder().Text(...)`, with the
+  sent message ID extracted from the returned updates (best effort; 0
+  if Telegram did not report one).
+- `SendPhoto` — upload via gotd's `uploader`, then
+  `CloneBuilder().UploadedPhoto(...)` with an optional caption.
+- `ResolvePeer` / `resolveByID` — username, phone, `t.me/` link, or a
+  numeric chat ID (looked up in the dialog list, where the access hash
+  is known — the sender resolver would otherwise treat a bare number
+  as a phone number).
+- Settings (`settings.go`) — the full account snapshot plus profile,
+  username, privacy, notify, block/unblock, session revoke and profile
+  photo writes. Two-factor password change (SRP) is intentionally not
+  here (see ROADMAP).
+- Proxy (`proxy.go`, `proxy_link.go`) — see Proxy below.
 
-Public types (`User`, `Dialog`, `Message`) are plain JSON structs so
-the API and CLI can share them.
+Public types (`User`, `Dialog`, `Message`, settings types) are plain
+JSON structs so the API and CLI can share them.
+
+### Proxy
+
+Two layers, both in `internal/client/proxy.go`:
+
+- **Egress proxy** (`proxyDial`) — the proxy from the environment
+  (`GRAMAGENT_PROXY`, then `ALL_PROXY` / `HTTP_PROXY`), spoken via
+  HTTP CONNECT (`httpConnectDial`). `golang.org/x/net/proxy` cannot do
+  this: it only knows SOCKS, so an `http://` proxy URL would silently
+  fall back to a direct dial — which this environment's egress kills
+  after the MTProto handshake. `noProxyMatch` honors `NO_PROXY`.
+- **User proxy** (`layeredDial` + `resolverForProxy`) — the setting
+  from `proxy.json`, layered on top of the egress dial: SOCKS5 via
+  `x/net/proxy` (optional auth), HTTP via CONNECT through the user
+  proxy (auth from username/password), MTProto via gotd's native
+  `dcs.MTProxy` resolver (secret parsed by `mtproxy.ParseSecret`:
+  simple, `dd`-secured, `ee`-TLS). With type `none` the resolver is
+  exactly the old wiring: Plain with `proxyDial`.
+- `ParseProxyLink` (`proxy_link.go`) parses `t.me/proxy`,
+  `t.me/socks`, `tg://proxy` and `tg://socks` share links, validated
+  before they are saved.
+- `TestProxyConnection` builds a throwaway client with the given
+  proxy and performs the full MTProto handshake (auth-key creation)
+  against Telegram, on a temporary session file. It never logs in.
 
 ### `internal/auth`
 
@@ -94,7 +140,10 @@ writer of the events file.
 `Authorization: Bearer <token>` (constant-time comparison). Handlers
 are thin: validate input, call `client` with a timeout context,
 encode the JSON envelope. The server shuts down gracefully on
-context cancellation.
+context cancellation. Routes: `/status`, `/whoami`, `/chats`, `/read`,
+`/send`, `/send-photo`, `/proxy*` (show/set/clear/test/import),
+`/settings*` (snapshot, profile, username, privacy, notify, block,
+unblock, revoke-session, photo), `/events` — see [API.md](API.md).
 
 ### `internal/daemon`
 
@@ -133,7 +182,35 @@ Agent ──HTTP──▶ api.Server ──▶ client ──▶ gotd ──▶ T
 
 ## Dependencies
 
-- `github.com/gotd/td` v0.170.0 — MTProto client
+- `github.com/gotd/td` v0.170.0 — MTProto client (Layer 236)
+- `golang.org/x/net` — SOCKS5 proxy (`proxy.SOCKS5`)
 - `golang.org/x/term` — hidden password prompt
 
 Everything else is the Go standard library.
+
+## Gotchas learned while building
+
+- **Direct MTProto dials die silently here.** This VM's egress kills a
+  direct TCP dial after the MTProto handshake, and gotd retries
+  forever with no error. Diagnose with `strace`; the fix is the HTTP
+  CONNECT dialer in `proxy.go`.
+- **`x/net/proxy` only knows SOCKS.** An `http://` proxy URL passed to
+  it silently falls back to a direct dial. HTTP proxies need the
+  hand-written CONNECT dialer.
+- **gotd retries failed dials until the context deadline.** A dead
+  proxy therefore surfaces as "context deadline exceeded", not as a
+  connection error — the dial-path unit tests (`proxy_dial_test.go`)
+  call the dialer directly to prove which proxy was tried.
+- **A bare number is a phone number to the sender resolver.** Numeric
+  chat IDs must be resolved from the dialog list (`resolveByID`),
+  where the access hash is known.
+- **Reading does not mark as read by itself.** `History` must call
+  `MessagesReadHistory` explicitly, best effort, or messages stay
+  unread ("secretly seen").
+- **`go build ./...` does not write the binary.** Rebuild with
+  `go build -o gramagent ./cmd/gramagent`.
+- **`/tmp` is a 512M tmpfs.** Builds need
+  `GOTMPDIR=$HOME/.cache/go-tmp`.
+- **A bare 4-byte handshake gets no DC answer.** The known-failing
+  `TestProxyDialTelegram` times out on read — that is expected, not a
+  dialer failure; do not "fix" it by retrying.

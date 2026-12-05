@@ -34,6 +34,9 @@ type Config struct {
 	APIToken string
 	// TokenPath is the file the API token is stored in (.env, 0600).
 	TokenPath string
+	// ProxyPath is the file the user proxy setting is stored in
+	// (proxy.json, 0600). Never committed to the repo.
+	ProxyPath string
 	// EventsPath is the JSONL file new-message events are appended to.
 	EventsPath string
 	// ConfigDir holds session + .env. DataDir holds events.
@@ -162,6 +165,7 @@ func Load() (Config, error) {
 	}
 
 	cfg.TokenPath = filepath.Join(cfg.ConfigDir, ".env")
+	cfg.ProxyPath = filepath.Join(cfg.ConfigDir, "proxy.json")
 	cfg.APIToken = get("GRAMAGENT_API_TOKEN")
 	if cfg.APIToken == "" {
 		token, err := generateToken()

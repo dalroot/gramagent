@@ -7,24 +7,31 @@ API made for agents instead of humans.
 
 - One persistent MTProto connection (no login on every call)
 - Real-time new-message events (push, not polling)
+- Reads, sends and photos; reading a chat marks it as read, like a human opening it
+- Full account settings — profile, privacy, notifications, sessions, blocked users (read + write)
+- Proxy support like Telegram Desktop: SOCKS5, HTTP, MTProto, plus `t.me/proxy` / `t.me/socks` link import
 - Local HTTP API on `127.0.0.1` only, Bearer-token authenticated
-- CLI for one-shot commands (`whoami`, `chats`, `read`, `send`, …)
-- Written in Go with [gotd/td](https://github.com/gotd/td)
+- CLI for one-shot commands (`whoami`, `chats`, `read`, `send`, `settings`, `proxy`, …)
+- Written in Go with [gotd/td](https://github.com/gotd/td) (v0.170.0, MTProto Layer 236)
 
 > GramAgent is not affiliated with Telegram. See
 > [Telegram API Terms](#telegram-api-terms) below.
 
 ## Status
 
-MVP — `v0.1.0-dev`. The daemon, login flows, local API and event feed
-are implemented. Channel management, BotFather automation and media
-upload are phase 2 (the package layout is ready for them). Nothing here
-has been run against a real Telegram account yet: login requires your
-own credentials, which are never bundled or requested by the program.
+Working and **live-tested against a real Telegram account** (2026-12-05,
+dedicated number, account «رحیم»). Login, daemon, read/send/photo,
+read-marks-read, full account settings and proxy support are all verified
+live. A bot, **GramAgent** ([@GramAgentClientBot](https://t.me/GramAgentClientBot)),
+was created via BotFather from the GramAgent account.
+
+Still future: MCP server, event store with cursor/acknowledgment,
+channel/group management, message search/edit/delete, 2FA password
+change (SRP), multi-account. See [ROADMAP.md](ROADMAP.md).
 
 ## Install
 
-Requires Go 1.24+.
+Requires Go 1.27+.
 
 ```sh
 git clone https://github.com/dalroot/gramagent
@@ -39,6 +46,9 @@ curl -sL https://go.dev/dl/go1.27.4.linux-amd64.tar.gz -o /tmp/go.tar.gz
 tar -C ~/.local -xzf /tmp/go.tar.gz
 export PATH=$HOME/.local/go/bin:$PATH
 ```
+
+Note: `/tmp` on some systems is a small tmpfs — if a build runs out of
+temp space, set `GOTMPDIR=$HOME/.cache/go-tmp`.
 
 ## Quickstart
 
@@ -59,7 +69,7 @@ export PATH=$HOME/.local/go/bin:$PATH
    main Telegram account.**
 
    To use your own API credentials instead, export them (or put them
-   in `~/.config/gramagent/.env`):
+   in `tdata/.env` / `~/.config/gramagent/.env`):
 
 ```sh
 export GRAMAGENT_APP_ID=123456
@@ -73,12 +83,13 @@ export GRAMAGENT_APP_HASH=0123456789abcdef0123456789abcdef
 ```
 
 The local API listens on `127.0.0.1:8089`. The Bearer token is stored
-in `~/.config/gramagent/.env` (`GRAMAGENT_API_TOKEN`, 0600).
+in `tdata/.env` (portable) or `~/.config/gramagent/.env`
+(`GRAMAGENT_API_TOKEN`, 0600).
 
 3. Use it:
 
 ```sh
-curl -H "Authorization: Bearer $(grep GRAMAGENT_API_TOKEN ~/.config/gramagent/.env | cut -d= -f2)" \
+curl -H "Authorization: Bearer $(grep GRAMAGENT_API_TOKEN tdata/.env | cut -d= -f2)" \
   http://127.0.0.1:8089/whoami
 
 ./gramagent chats --limit 10
@@ -86,14 +97,77 @@ curl -H "Authorization: Bearer $(grep GRAMAGENT_API_TOKEN ~/.config/gramagent/.e
 ./gramagent send --chat @example --text "hello from gramagent"
 ./gramagent send-photo --chat @example --file /tmp/photo.jpg --caption "hi"
 ./gramagent settings
-./gramagent settings-profile --about "hello"
-./gramagent settings-privacy --key last_seen --rule contacts
+./gramagent proxy show
 ./gramagent events --limit 10
 ```
 
-One-shot commands (`whoami`, `chats`, `read`, `send`, `settings`)
-print JSON on stdout and need no running daemon — they open their own
-connection. `status` always exits 0 and reports the login state in JSON.
+One-shot commands (`whoami`, `chats`, `read`, `send`, `settings`,
+`proxy`) print JSON on stdout and need no running daemon — they open
+their own connection. `status` always exits 0 and reports the login
+state in JSON.
+
+## CLI reference
+
+Every command prints JSON on stdout; errors go to stderr and exit
+non-zero (except `status`, which always exits 0).
+
+| Command | What it does |
+|---|---|
+| `version` | Print the version |
+| `status` | Login/session state (JSON, always exits 0) |
+| `login [--qr] [--phone +123...]` | Create a session interactively |
+| `daemon` | Run the always-on daemon (API on 127.0.0.1:8089) |
+| `whoami` | The logged-in account |
+| `chats [--limit N]` | Recent dialogs, newest first |
+| `read --chat X [--limit N]` | Messages from a chat — and marks them as read |
+| `send --chat X --text "..."` | Send a text message |
+| `send-photo --chat X --file /path/img.jpg [--caption "..."]` | Send a photo |
+| `proxy show` | Current user proxy setting (secrets masked) |
+| `proxy set --type socks5\|http\|mtproto --host H --port P [--user U --pass W] [--secret S]` | Set the user proxy (applies on next daemon start) |
+| `proxy clear` | Remove the user proxy |
+| `proxy test` | Verify the proxy reaches Telegram (full MTProto handshake) |
+| `proxy import <link>` | Import from a `t.me/proxy`, `t.me/socks` or `tg://` link |
+| `settings` | Full account settings snapshot |
+| `settings-profile [--first-name X] [--last-name Y] [--about Z]` | Update profile fields |
+| `settings-username --username X` | Set username (empty removes it) |
+| `settings-privacy --key K --rule everybody\|contacts\|nobody [--allow 1,2] [--deny 3,4]` | Set a privacy rule |
+| `settings-notify [--chat X] [--show-previews true\|false] [--silent true\|false] [--mute-until N]` | Read or update notification settings |
+| `settings-block --chat X` / `settings-unblock --chat X` | Block / unblock a peer |
+| `settings-revoke --hash N` | Terminate a session |
+| `settings-photo --file /path/img.jpg` | Set the profile photo |
+| `settings-photo-delete` | Delete the current profile photo |
+| `events [--limit N]` | Recent real-time events from `events.jsonl` |
+
+A `--chat` value can be a username (with or without `@`), a phone
+number, a `t.me/` link, or a numeric chat ID from the dialog list.
+
+## HTTP API reference
+
+Base URL `http://127.0.0.1:8089`, every request needs
+`Authorization: Bearer <token>`. All responses are JSON with an `ok`
+field. Full reference: [docs/API.md](docs/API.md).
+
+| Route | What it does |
+|---|---|
+| `GET /status` | Login state of the daemon's session |
+| `GET /whoami` | The logged-in account |
+| `GET /chats?limit=20` | Recent dialogs |
+| `GET /read?chat=X&limit=20` | Messages from a chat (marks them as read) |
+| `POST /send` | Send a text message |
+| `POST /send-photo` | Send a photo from a local file |
+| `GET /proxy` / `POST /proxy` | Show / set the user proxy (secrets masked) |
+| `POST /proxy/clear` | Remove the user proxy |
+| `POST /proxy/test` | Verify the proxy reaches Telegram |
+| `POST /proxy/import` | Import a proxy from a share link |
+| `GET /settings` | Full account settings snapshot |
+| `POST /settings/profile` | Update profile fields |
+| `POST /settings/username` | Set username |
+| `POST /settings/privacy` | Set a privacy rule |
+| `POST /settings/notify` | Read or update notification settings |
+| `POST /settings/block` / `POST /settings/unblock` | Block / unblock a peer |
+| `POST /settings/revoke-session` | Terminate a session by hash |
+| `POST /settings/photo` / `POST /settings/photo-delete` | Set / delete the profile photo |
+| `GET /events?limit=50` | Recent real-time events |
 
 ## Configuration
 
@@ -101,27 +175,64 @@ connection. `status` always exits 0 and reports the login state in JSON.
 |---|---|---|
 | `GRAMAGENT_APP_ID` | built-in | Telegram `api_id` (override to use your own app) |
 | `GRAMAGENT_APP_HASH` | built-in | Telegram `api_hash` (override to use your own app) |
-| `GRAMAGENT_SESSION` | `~/.config/gramagent/session` | Session file |
+| `GRAMAGENT_SESSION` | `tdata/session` or `~/.config/gramagent/session` | Session file |
 | `GRAMAGENT_API_ADDR` | `127.0.0.1:8089` | Local API address (loopback only) |
 | `GRAMAGENT_API_TOKEN` | generated | Local API Bearer token |
-| `GRAMAGENT_CONFIG_DIR` | `tdata/` if portable, else `~/.config/gramagent` | Session + `.env` |
+| `GRAMAGENT_CONFIG_DIR` | `tdata/` if portable, else `~/.config/gramagent` | Session + `.env` + `proxy.json` |
 | `GRAMAGENT_DATA_DIR` | `tdata/` if portable, else `~/.local/share/gramagent` | `events.jsonl` |
+| `GRAMAGENT_PROXY` | — | Egress proxy URL (`http://…`, HTTP CONNECT) |
+| `GRAMAGENT_PROXY_TYPE` / `_HOST` / `_PORT` / `_USER` / `_PASS` / `_SECRET` | — | Override the user proxy from the environment |
 
 Credentials are read from the environment first, then from `.env`.
 They are never logged and never appear in API responses.
+
+## Proxy
 
 The client dials Telegram through the proxy from the environment
 (`GRAMAGENT_PROXY`, then `ALL_PROXY` / `HTTP_PROXY`) via HTTP CONNECT,
 falling back to a direct connection when no proxy is set. Some networks
 only allow proxied egress, where a direct MTProto dial is dropped.
 
+On top of that, a user proxy can be set like in Telegram Desktop
+(`proxy show/set/clear/test/import`, or `GET/POST /proxy`): SOCKS5,
+HTTP, or MTProto (secret as hex — simple, `dd`-secured or `ee`-TLS).
+It is stored in `proxy.json` (0600) in the config directory and
+applies on the next daemon start; one-shot commands pick it up
+immediately. `proxy test` builds a throwaway client and performs the
+full MTProto handshake through the proxy chain — it never logs in and
+never touches the daemon's session. Secrets are never shown in outputs.
+Telegram Desktop's separate "proxy for calls" does not apply here —
+GramAgent has no voice calls.
+
+## Portable layout
+
+When a `tdata/` directory exists next to the executable, **all** state
+lives there — session, `.env` (API token), `proxy.json`, `events.jsonl`
+— like Telegram Desktop portable. The whole folder can be moved or
+copied as one unit. Otherwise state splits between
+`~/.config/gramagent` (session, `.env`, `proxy.json`) and
+`~/.local/share/gramagent` (`events.jsonl`).
+
+## Security
+
+- The API binds loopback only (non-loopback addresses are refused).
+- API token, session file and `proxy.json` are all `0600`; config and
+  data directories are `0700`.
+- `tdata/`, `.env`, session files and `events.jsonl` are gitignored
+  and must never be committed — the repo carries no credentials.
+- Proxy passwords and MTProto secrets are stored only in `proxy.json`
+  (0600) and are never printed in CLI/API output, logs, or error
+  messages — outputs carry only `has_password` / `has_secret` flags.
+- The daemon only acts on the account owner's behalf, with their
+  knowledge and consent.
+
 ## Layout
 
 ```
-cmd/gramagent/        CLI entrypoint (login, daemon, status, whoami, chats, read, send, events, settings)
-internal/config/      env + .env config, token generation (0600)
+cmd/gramagent/        CLI entrypoint (login, daemon, status, whoami, chats, read, send, events, settings, proxy)
+internal/config/      env + .env config, token generation (0600), proxy setting (proxy.json, 0600)
 internal/session/     MTProto session file storage (0600)
-internal/client/      gotd wrapper: status, dialogs, history, send, settings
+internal/client/      gotd wrapper: status, dialogs, history (marks read), send, send-photo, settings, proxy dialers + link parser
 internal/auth/        phone-code login, QR login
 internal/api/         local HTTP API (127.0.0.1 only, Bearer token)
 internal/events/      real-time event sink (events.jsonl + ring buffer)
@@ -129,8 +240,10 @@ internal/daemon/      always-on wiring: client + updates + API
 docs/                 ARCHITECTURE.md, API.md
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
-[docs/API.md](docs/API.md). The full plan is in [PLAN.md](PLAN.md).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+[docs/API.md](docs/API.md) and the full plan in [PLAN.md](PLAN.md).
+The pitch is in [PROPOSAL.md](PROPOSAL.md); what is next is in
+[ROADMAP.md](ROADMAP.md).
 
 ## Telegram API Terms
 

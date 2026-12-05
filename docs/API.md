@@ -200,7 +200,9 @@ Response: `{"ok": true, "key": "last_seen", "privacy": {"rule": "contacts", "all
 
 Read or update notification settings. `peer` is empty for the global
 (users) default, or a username / phone / numeric chat ID. With no
-value fields it only returns the current settings.
+value fields it only returns the current settings. `show_previews`
+and `silent` are optional (absent means "Telegram default");
+`mute_until` is a unix time, 0 unmutes.
 
 ```json
 {"peer": "", "show_previews": true, "silent": false, "mute_until": 0}
@@ -241,6 +243,45 @@ delete the current profile photo.
 
 Response: `{"ok": true, "photo_id": 987654321}`.
 
+## `GET /proxy` / `POST /proxy`
+
+The user proxy setting (Telegram Desktop-style), stored in `proxy.json`
+(0600). `GET` returns the current setting with secrets masked:
+
+```json
+{"ok": true, "proxy": {"type": "socks5", "host": "127.0.0.1", "port": 1080, "has_password": true, "has_secret": false}}
+```
+
+`POST` sets it. Body:
+
+```json
+{"type": "socks5", "host": "127.0.0.1", "port": 1080, "username": "alice", "password": "s3cret"}
+{"type": "mtproto", "host": "1.2.3.4", "port": 443, "secret": "dd00000000000000000000000000000000"}
+```
+
+`type` is `none`, `socks5`, `http` or `mtproto`. The secret is a hex
+string (simple, `dd`-secured or `ee`-TLS). A change applies on the
+next daemon start; the running daemon keeps its existing connection.
+
+## `POST /proxy/clear`
+
+Removes the user proxy setting (back to `none`).
+
+## `POST /proxy/test`
+
+Verifies the configured proxy reaches Telegram: a throwaway client
+performs the full MTProto handshake through the proxy chain. It never
+logs in and never touches the daemon's session. Response:
+
+```json
+{"ok": true, "proxy": {"type": "socks5", "host": "127.0.0.1", "port": 1080, "has_password": true}, "reachable": true}
+```
+
+## `POST /proxy/import`
+
+Imports a proxy from a share link. Body: `{"link": "https://t.me/proxy?server=...&port=...&secret=..."}`.
+Accepts `t.me/proxy`, `t.me/socks`, `tg://proxy` and `tg://socks` links.
+
 ## `GET /events?limit=50`
 
 The most recent real-time events (new messages received while the
@@ -274,3 +315,7 @@ daemon runs), oldest first.
 | 405 | `method_not_allowed` | wrong HTTP method |
 | 503 | `not_logged_in` | session is not authorized |
 | 503 | `telegram_error` | Telegram RPC failed (message has details) |
+| 503 | `proxy_error` | proxy config invalid, or `POST /proxy/test` failed |
+
+Proxy routes never return secret values: `GET /proxy` and the
+`POST /proxy` responses carry only `has_password` / `has_secret` flags.

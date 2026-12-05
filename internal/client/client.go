@@ -16,7 +16,6 @@ import (
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/auth"
-	"github.com/gotd/td/telegram/dcs"
 	"github.com/gotd/td/telegram/message"
 	"github.com/gotd/td/telegram/message/styling"
 	"github.com/gotd/td/telegram/uploader"
@@ -39,14 +38,26 @@ func New(cfg config.Config, storage telegram.SessionStorage, handler telegram.Up
 	if !cfg.Configured() {
 		return nil, fmt.Errorf("telegram API credentials are not configured (set GRAMAGENT_APP_ID and GRAMAGENT_APP_HASH)")
 	}
+	// The user proxy setting (none by default). A broken setting fails
+	// fast here with a clear message instead of a mysterious dial
+	// failure later. A missing proxy file means "none".
+	proxyCfg, err := config.LoadProxy(cfg.ProxyPath)
+	if err != nil {
+		return nil, fmt.Errorf("invalid proxy config: %w", err)
+	}
+	resolver, err := resolverForProxy(proxyCfg)
+	if err != nil {
+		return nil, fmt.Errorf("invalid proxy config: %w", err)
+	}
 	tgClient := telegram.NewClient(cfg.AppID, cfg.AppHash, telegram.Options{
 		SessionStorage: storage,
 		UpdateHandler:  handler,
-		// Dial through the proxy from the environment (see proxyDial in
-		// proxy.go). A direct MTProto dial is killed by this
-		// environment's egress after the handshake, so the proxy is
-		// the only working path here.
-		Resolver: dcs.Plain(dcs.PlainOptions{Dial: proxyDial}),
+		// Resolver from the user proxy setting (see proxy.go). With
+		// type "none" this is exactly the old wiring: Plain dialling
+		// through the proxy from the environment. A direct MTProto
+		// dial is killed by this environment's egress after the
+		// handshake, so the proxy is the only working path here.
+		Resolver: resolver,
 		Device: telegram.DeviceConfig{
 			DeviceModel:    "GramAgent",
 			SystemVersion:  "Linux",
@@ -83,6 +94,16 @@ func (c *Client) Close() error {
 // API returns the raw MTProto invoker. Valid only while the client runs.
 func (c *Client) API() *tg.Client {
 	return c.api
+}
+
+// AppID returns the Telegram api_id this client uses.
+func (c *Client) AppID() int {
+	return c.cfg.AppID
+}
+
+// AppHash returns the Telegram api_hash this client uses.
+func (c *Client) AppHash() string {
+	return c.cfg.AppHash
 }
 
 // TG returns the underlying gotd client. Needed by the interactive login

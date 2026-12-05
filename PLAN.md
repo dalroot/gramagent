@@ -60,10 +60,10 @@ Components:
 
 | Component | File | Role |
 |---|---|---|
-| CLI | `cmd/gramagent/main.go` | login, daemon, status, whoami, chats, read, send, events, version |
-| config | `internal/config/` | env + `.env`, token generation, loopback validation |
+| CLI | `cmd/gramagent/main.go` | login, daemon, status, whoami, chats, read, send, send-photo, proxy, settings, events, version |
+| config | `internal/config/` | env + `.env`, token generation, loopback validation, proxy setting (`proxy.json`) |
 | session | `internal/session/` | `FileStorage` wrapper, 0600, parent dir 0700 |
-| client | `internal/client/` | gotd wrapper: Status, Self, Dialogs, History, Send, ResolvePeer |
+| client | `internal/client/` | gotd wrapper: Status, Self, Dialogs, History (marks read), Send, SendPhoto, ResolvePeer, Settings, proxy dialers + link parser |
 | auth | `internal/auth/` | phone-code flow, QR flow (hidden 2FA prompt via x/term) |
 | api | `internal/api/` | HTTP server, Bearer auth, JSON envelope |
 | events | `internal/events/` | JSONL sink + ring buffer, `UpdateNewMessage` → `Event` |
@@ -71,16 +71,24 @@ Components:
 
 ## 5. Features
 
-### MVP (implemented, v0.1.0-dev)
+### MVP (implemented, live-tested 2026-12-05)
 
 - Phone-code login and QR login (interactive, once, creates the session)
-- `status` (works without credentials), `whoami`, `chats`, `read`, `send`
+- `status` (works without credentials), `whoami`, `chats`, `read`, `send`, `send-photo`
+- Reading a chat marks it as read, like a human client
+- Full account settings, read + write (profile, username, privacy,
+  notifications, sessions, blocked users, profile photo; 2FA status read-only)
+- Proxy support: SOCKS5, HTTP, MTProto + share-link import + connectivity test
 - Daemon: persistent connection, updates manager, real-time new-message
   events to `events.jsonl` + in-memory ring
 - Local API: `GET /status`, `GET /whoami`, `GET /chats`, `GET /read`,
-  `POST /send`, `GET /events` — all Bearer-token authenticated
+  `POST /send`, `POST /send-photo`, `/proxy` (+ `/clear`, `/test`,
+  `/import`), `/settings` (+ `/profile`, `/username`, `/privacy`,
+  `/notify`, `/block`, `/unblock`, `/revoke-session`, `/photo`,
+  `/photo-delete`), `GET /events` — all Bearer-token authenticated
 - Graceful shutdown on SIGINT/SIGTERM; gotd auto-reconnect
 - systemd unit (`gramagent.service`)
+- Bot created via BotFather from the account (@GramAgentClientBot)
 
 ### Phase 2 (structure ready, not implemented)
 
@@ -89,10 +97,11 @@ Components:
   `internal/client` behind new API endpoints
 - BotFather automation (`/newbot` conversation) — needs a small
   state-machine over the client; token storage 0600
-- Media upload/download — gotd `uploader`/`downloader` packages
+- Media download — upload is done (gotd `uploader`); `downloader` remains
 - Message search, edit, delete, forward, reactions
 - Event filters (watch only selected chats) and event webhooks
 - Flood-wait-aware outbound queue (rate limiter middleware)
+- Event store with cursor/acknowledgment/dedup (MCP server is phase 3)
 
 ### Not planned
 
