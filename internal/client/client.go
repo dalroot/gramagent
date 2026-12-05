@@ -161,12 +161,13 @@ type Dialog struct {
 
 // Message is one message from a chat history.
 type Message struct {
-	ID     int    `json:"id"`
-	Date   int64  `json:"date"`
-	Text   string `json:"text,omitempty"`
-	Out    bool   `json:"out"`
-	FromID int64  `json:"from_id,omitempty"`
-	ChatID int64  `json:"chat_id"`
+	ID      int    `json:"id"`
+	Date    int64  `json:"date"`
+	Text    string `json:"text,omitempty"`
+	Out     bool   `json:"out"`
+	FromID  int64  `json:"from_id,omitempty"`
+	ChatID  int64  `json:"chat_id"`
+	ReplyTo int    `json:"reply_to,omitempty"`
 }
 
 // Dialogs lists the most recent dialogs, newest first.
@@ -297,10 +298,9 @@ func (c *Client) History(ctx context.Context, peer string, limit int) ([]Message
 				maxID = m.ID
 			}
 		}
-		_, _ = c.api.MessagesReadHistory(ctx, &tg.MessagesReadHistoryRequest{
-			Peer:  inputPeer,
-			MaxID: maxID,
-		})
+		// MarkRead routes channels to channels.readHistory; a plain
+		// messages.readHistory is wrong for channel peers.
+		_ = c.MarkRead(ctx, inputPeer, maxID)
 	}
 	return msgs, nil
 }
@@ -371,6 +371,11 @@ func parseMessages(res tg.MessagesMessagesClass) []Message {
 		msgs = v.Messages
 	case *tg.MessagesMessagesSlice:
 		msgs = v.Messages
+	case *tg.MessagesChannelMessages:
+		// messages.getHistory on a channel returns
+		// messages.channelMessages, not messages.messages — without
+		// this case every channel read came back empty.
+		msgs = v.Messages
 	default:
 		return nil
 	}
@@ -380,14 +385,18 @@ func parseMessages(res tg.MessagesMessagesClass) []Message {
 		if !ok {
 			continue
 		}
-		out = append(out, Message{
+		item := Message{
 			ID:     msg.ID,
 			Date:   int64(msg.Date),
 			Text:   msg.Message,
 			Out:    msg.Out,
 			FromID: peerID(msg.FromID),
 			ChatID: peerID(msg.PeerID),
-		})
+		}
+		if h, ok := msg.ReplyTo.(*tg.MessageReplyHeader); ok {
+			item.ReplyTo = h.ReplyToMsgID
+		}
+		out = append(out, item)
 	}
 	return out
 }
@@ -395,6 +404,13 @@ func parseMessages(res tg.MessagesMessagesClass) []Message {
 // Send sends a text message to a chat and returns the sent message ID
 // (0 if Telegram did not report one).
 func (c *Client) Send(ctx context.Context, peer, text string) (int, error) {
+	return c.SendReply(ctx, peer, text, 0)
+}
+
+// SendReply sends a text message to a chat, optionally as a threaded
+// reply to replyTo (> 0). Returns the sent message ID (0 if Telegram
+// did not report one).
+func (c *Client) SendReply(ctx context.Context, peer, text string, replyTo int) (int, error) {
 	if strings.TrimSpace(text) == "" {
 		return 0, fmt.Errorf("message text is empty")
 	}
@@ -403,17 +419,78 @@ func (c *Client) Send(ctx context.Context, peer, text string) (int, error) {
 		return 0, err
 	}
 	sender := message.NewSender(c.api)
-	upd, err := sender.To(inputPeer).CloneBuilder().Text(ctx, text)
+	b := sender.To(inputPeer).CloneBuilder()
+	if replyTo > 0 {
+		b = b.Reply(replyTo)
+	}
+	upd, err := b.Text(ctx, text)
 	if err != nil {
 		return 0, err
 	}
 	return extractSentMessageID(upd), nil
 }
 
+// AllowChat reports whether target may be read from or sent to, per
+// the chat allowlist. An empty allowlist allows everything. The
+// target is resolved to a numeric ID so numeric allowlist entries
+// match even when the caller passed a username.
+func (c *Client) AllowChat(ctx context.Context, allowlistPath, target string) (bool, error) {
+	l, err := config.LoadAllowlist(allowlistPath)
+	if err != nil {
+		return false, err
+	}
+	if l.Empty() {
+		return true, nil
+	}
+	inputPeer, err := c.ResolvePeer(ctx, target)
+	if err != nil {
+		return false, err
+	}
+	var id int64
+	switch p := inputPeer.(type) {
+	case *tg.InputPeerUser:
+		id = p.UserID
+	case *tg.InputPeerChat:
+		id = p.ChatID
+	case *tg.InputPeerChannel:
+		id = p.ChannelID
+	}
+	return l.Allows(id, target), nil
+}
+
+// checkPhotoPath verifies a local file may be used for a photo: it
+// must exist, be absolute, and live under one of the configured photo
+// directories (symlinks resolved, so no traversal out).
+func (c *Client) checkPhotoPath(path string) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("photo path must be absolute: %s", path)
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("photo file not accessible: %w", err)
+	}
+	for _, dir := range c.cfg.PhotoDirs {
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			continue
+		}
+		if r, err := filepath.EvalSymlinks(abs); err == nil {
+			abs = r
+		}
+		if resolved == abs || strings.HasPrefix(resolved, abs+string(os.PathSeparator)) {
+			return nil
+		}
+	}
+	return fmt.Errorf("photo path %s is outside the allowed directories (%s)", path, strings.Join(c.cfg.PhotoDirs, ", "))
+}
+
 // SendPhoto uploads a local image file and sends it as a photo,
 // optionally with a caption. Returns the sent message ID (0 if
 // Telegram did not report one).
 func (c *Client) SendPhoto(ctx context.Context, peer, filePath, caption string) (int, error) {
+	if err := c.checkPhotoPath(filePath); err != nil {
+		return 0, err
+	}
 	inputPeer, err := c.ResolvePeer(ctx, peer)
 	if err != nil {
 		return 0, err
@@ -445,6 +522,69 @@ func (c *Client) SendPhoto(ctx context.Context, peer, filePath, caption string) 
 		return 0, err
 	}
 	return extractSentMessageID(upd), nil
+}
+
+// JoinInvite joins a private channel or group via its invite hash — the
+// part after "t.me/+" in an invite link (a full link is accepted too).
+// It returns the joined chat's dialog ID and title. If the account is
+// already a member, it returns the chat without joining again.
+func (c *Client) JoinInvite(ctx context.Context, linkOrHash string) (int64, string, error) {
+	hash := strings.TrimSpace(linkOrHash)
+	if i := strings.LastIndex(hash, "/+"); i >= 0 {
+		hash = hash[i+2:]
+	}
+	hash = strings.Trim(hash, "/")
+	if hash == "" {
+		return 0, "", fmt.Errorf("invite hash is empty")
+	}
+	invite, err := c.api.MessagesCheckChatInvite(ctx, hash)
+	if err != nil {
+		return 0, "", err
+	}
+	if already, ok := invite.(*tg.ChatInviteAlready); ok {
+		return chatInfo(already.Chat)
+	}
+	res, err := c.api.MessagesImportChatInvite(ctx, hash)
+	if err != nil {
+		return 0, "", err
+	}
+	okRes, ok := res.(*tg.MessagesChatInviteJoinResultOk)
+	if !ok {
+		return 0, "", fmt.Errorf("unexpected join result: %T", res)
+	}
+	chats := updatesChats(okRes.Updates)
+	if len(chats) == 0 {
+		return 0, "", fmt.Errorf("joined, but Telegram did not report the chat")
+	}
+	return chatInfo(chats[0])
+}
+
+// chatInfo returns a chat's dialog ID and title.
+func chatInfo(chat tg.ChatClass) (int64, string, error) {
+	switch c := chat.(type) {
+	case *tg.Chat:
+		return c.ID, c.Title, nil
+	case *tg.Channel:
+		return c.ID, c.Title, nil
+	case *tg.ChatForbidden:
+		return c.ID, c.Title, nil
+	case *tg.ChannelForbidden:
+		return c.ID, c.Title, nil
+	default:
+		return 0, "", fmt.Errorf("unexpected chat type: %T", chat)
+	}
+}
+
+// updatesChats extracts the chats carried by an Updates result.
+func updatesChats(upd tg.UpdatesClass) []tg.ChatClass {
+	switch u := upd.(type) {
+	case *tg.Updates:
+		return u.Chats
+	case *tg.UpdatesCombined:
+		return u.Chats
+	default:
+		return nil
+	}
 }
 
 // ResolvePeer resolves a username, phone number, deep link or numeric

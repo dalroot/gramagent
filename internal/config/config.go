@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -40,6 +41,20 @@ type Config struct {
 	// AutoReadPath is the file the auto-read flag is stored in
 	// (auto-read.json, 0600). Never committed to the repo.
 	AutoReadPath string
+	// AllowlistPath is the file the chat allowlist is stored in
+	// (allowlist.json, 0600). Never committed to the repo.
+	AllowlistPath string
+	// AuditPath is the append-only audit log (audit.jsonl, 0600).
+	// Never committed to the repo.
+	AuditPath string
+	// PhotoDirs are the directories local files for /send-photo and
+	// profile photos must live under. From GRAMAGENT_PHOTO_DIRS
+	// (comma-separated); default ~/workspace and /tmp.
+	PhotoDirs []string
+	// SessionPassphrase, from GRAMAGENT_SESSION_PASSPHRASE, encrypts
+	// the session file at rest when set. Empty means the session is
+	// stored as plain text (0600), as before. Never printed or logged.
+	SessionPassphrase string
 	// EventsPath is the JSONL file new-message events are appended to.
 	EventsPath string
 	// ConfigDir holds session + .env. DataDir holds events.
@@ -170,6 +185,24 @@ func Load() (Config, error) {
 	cfg.TokenPath = filepath.Join(cfg.ConfigDir, ".env")
 	cfg.ProxyPath = filepath.Join(cfg.ConfigDir, "proxy.json")
 	cfg.AutoReadPath = filepath.Join(cfg.ConfigDir, "auto-read.json")
+	cfg.AllowlistPath = filepath.Join(cfg.ConfigDir, "allowlist.json")
+	cfg.AuditPath = filepath.Join(cfg.ConfigDir, "audit.jsonl")
+	cfg.SessionPassphrase = os.Getenv("GRAMAGENT_SESSION_PASSPHRASE")
+
+	if v := strings.TrimSpace(os.Getenv("GRAMAGENT_PHOTO_DIRS")); v != "" {
+		for _, d := range strings.Split(v, ",") {
+			if d = strings.TrimSpace(d); d != "" {
+				cfg.PhotoDirs = append(cfg.PhotoDirs, d)
+			}
+		}
+	}
+	if len(cfg.PhotoDirs) == 0 {
+		home, _ := os.UserHomeDir()
+		if home != "" {
+			cfg.PhotoDirs = append(cfg.PhotoDirs, filepath.Join(home, "workspace"))
+		}
+		cfg.PhotoDirs = append(cfg.PhotoDirs, os.TempDir())
+	}
 	cfg.APIToken = get("GRAMAGENT_API_TOKEN")
 	if cfg.APIToken == "" {
 		token, err := generateToken()
@@ -194,8 +227,13 @@ func (c Config) Configured() bool {
 // ValidateAddr rejects non-loopback API listen addresses.
 func (c Config) ValidateAddr() error {
 	host := c.APIAddr
-	if h, _, ok := strings.Cut(host, ":"); ok {
+	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
+	} else {
+		// No port (e.g. "127.0.0.1" or "[::1]"): the whole value is
+		// the host. net.SplitHostPort rejects a bare IPv6 address
+		// without brackets too, so trim them if present.
+		host = strings.Trim(host, "[]")
 	}
 	switch host {
 	case "127.0.0.1", "::1", "localhost":

@@ -26,15 +26,49 @@ operations an agent needs.
 Not yet done in this phase: nothing — the MVP is complete. The remaining
 work is phases 2–5.
 
-## Phase 2 — Reliable events — Next
+## Phase 2 — Reliable events + access control — Done 2026-12-05
 
-No message lost, none processed twice — even across restarts.
+No message lost, none processed twice — even across restarts — and
+the daemon's full session is locked down. Fixed in response to an
+external review of the repo (all findings) plus two live-found items.
 
-- [ ] Event store with a stable, persistent cursor
-- [ ] Acknowledgment: the agent confirms what it processed
-- [ ] Deduplication on redelivery
-- [ ] Recovery: resume from the last acknowledged cursor after restart
-- [ ] History synchronization for missed messages
+- [x] Event store with a stable, persistent cursor: every event has a
+  stable ID (`<chat_id>:<message_id>`); `GET /events` supports
+  `?after=<id>` + `limit` and returns a cursor
+- [x] Deduplication on append (same chat + message ID stored once)
+- [x] Recovery: the in-memory ring reloads from `events.jsonl` on
+  startup, so events survive a daemon restart
+- [x] Media-only messages emit events too (photo/video/sticker/voice/
+  document/… with a `media` field); `sink.Append` errors are logged,
+  not ignored
+- [x] Chat allowlist (`allowlist.json`, 0600; empty = allow all),
+  enforced on `/read`, `/send`, `/send-photo`, `/settings/block`,
+  `/settings/unblock` — API + CLI (`allowlist show|add|remove`)
+- [x] Audit log (`audit.jsonl`, 0600): every mutating API/CLI action
+  appended as JSONL (time, action, chat, result, detail)
+- [x] Photo path restriction: only files under configured directories
+  (default `~/workspace` and `/tmp`, `GRAMAGENT_PHOTO_DIRS`)
+- [x] Session encryption at rest (opt-in): AES-256-GCM + scrypt via
+  `GRAMAGENT_SESSION_PASSPHRASE`; a plaintext session migrates
+  safely (loads as-is, encrypted on next store)
+- [x] Threaded replies: `POST /send {"reply_to": <id>}`, CLI
+  `send --reply-to <id>`; `/read` reports `reply_to` (verified live)
+- [x] Join by invite link: `POST /join`, CLI `join <link|hash>`
+  (verified live: joined «گزارش روزنه»)
+- [x] Channel history read bug fixed: `messages.getHistory` on a
+  channel returns `messages.channelMessages`, which the parser
+  dropped — channel reads came back empty; also routes channel
+  mark-as-read through `channels.readHistory` (verified live)
+- [x] Tests: every package has at least one test file; `go test ./...`
+  green (api, config, daemon, events, client, session, audit)
+- [x] `go.mod` `go 1.26.0` (toolchain no longer downloads on go1.26.8);
+  `ValidateAddr` fixed for IPv6 with `net.SplitHostPort`
+- [x] App-credential env override (`GRAMAGENT_APP_ID` /
+  `GRAMAGENT_APP_HASH`) verified by unit test and documented
+
+Still open from this phase: acknowledgment of processed events by the
+agent (cursor/ack beyond `?after=`), history synchronization for
+missed messages, 2FA password change (SRP).
 
 ## Phase 3 — Agent integration
 
@@ -50,9 +84,10 @@ GramAgent speaks the agent's own language.
 
 The daemon holds a full user session. Lock it down before it grows.
 
-- [ ] Scoped access: which chats the agent may read or send in
-- [ ] Audit log of everything the agent does
-- [ ] Session encryption at rest
+- [x] Scoped access: which chats the agent may read or send in
+  (allowlist, Phase 2)
+- [x] Audit log of everything the agent does (Phase 2)
+- [x] Session encryption at rest (opt-in passphrase, Phase 2)
 - [ ] Explicit confirmation for sensitive operations
 - [ ] 2FA password change (SRP) — status read is done (Phase 1)
 
@@ -61,7 +96,8 @@ The daemon holds a full user session. Lock it down before it grows.
 The rest of the full client experience.
 
 - [ ] Multi-account
-- [ ] Channel and group management (create, settings, posting)
+- [ ] Channel and group management (create, settings, posting;
+  join-by-invite is done in Phase 2)
 - [ ] BotFather automation (create/manage bots via API — a bot was
   created manually via the daemon in Phase 1)
 - [ ] Media download (upload is done)

@@ -41,7 +41,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 	}
 	defer sink.Close()
 
-	storage, err := session.NewFileStorage(cfg.SessionPath)
+	storage, err := session.NewFileStorageWithPassphrase(cfg.SessionPath, cfg.SessionPassphrase)
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 		read := autoRead(ctx, e, u.Message)
 		if ev, ok := events.NewMessageEvent(u, e); ok {
 			ev.AutoRead = read
-			_ = sink.Append(ev)
+			if err := sink.Append(ev); err != nil {
+				fmt.Fprintf(os.Stderr, "gramagent: events: append failed: %v\n", err)
+			}
 		}
 		return nil
 	})
@@ -97,7 +99,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 		read := autoRead(ctx, e, u.Message)
 		if ev, ok := events.NewChannelMessageEvent(u, e); ok {
 			ev.AutoRead = read
-			_ = sink.Append(ev)
+			if err := sink.Append(ev); err != nil {
+				fmt.Fprintf(os.Stderr, "gramagent: events: append failed: %v\n", err)
+			}
 		}
 		return nil
 	})
@@ -123,7 +127,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 		_ = self // self is used by the API via /whoami; keep for logging below.
 
-		srv := api.New(cfg.APIAddr, cfg.APIToken, c, sink, cfg.ProxyPath, cfg.AutoReadPath)
+		srv := api.New(cfg.APIAddr, cfg.APIToken, c, sink, cfg.ProxyPath, cfg.AutoReadPath, cfg.AllowlistPath, cfg.AuditPath)
 		apiErr := make(chan error, 1)
 		go func() { apiErr <- srv.Start(ctx) }()
 

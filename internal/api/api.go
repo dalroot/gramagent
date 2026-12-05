@@ -9,11 +9,13 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/dalroot/gramagent/internal/audit"
 	"github.com/dalroot/gramagent/internal/client"
 	"github.com/dalroot/gramagent/internal/config"
 	"github.com/dalroot/gramagent/internal/events"
@@ -21,21 +23,24 @@ import (
 
 // Server is the local HTTP API server.
 type Server struct {
-	addr         string
-	token        string
-	client       *client.Client
-	events       *events.Sink
-	proxyPath    string
-	autoReadPath string
-	srv          *http.Server
+	addr          string
+	token         string
+	client        *client.Client
+	events        *events.Sink
+	proxyPath     string
+	autoReadPath  string
+	allowlistPath string
+	auditPath     string
+	srv           *http.Server
 }
 
 // New builds a Server. The client must already be started by the daemon.
 // proxyPath is the proxy.json file (0600) the /proxy routes read/write;
 // autoReadPath is the auto-read.json file (0600) the /auto-read routes
-// read/write.
-func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, autoReadPath string) *Server {
-	s := &Server{addr: addr, token: token, client: c, events: sink, proxyPath: proxyPath, autoReadPath: autoReadPath}
+// read/write; allowlistPath is the allowlist.json file (0600);
+// auditPath is the audit.jsonl file (0600).
+func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, autoReadPath, allowlistPath, auditPath string) *Server {
+	s := &Server{addr: addr, token: token, client: c, events: sink, proxyPath: proxyPath, autoReadPath: autoReadPath, allowlistPath: allowlistPath, auditPath: auditPath}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/status", s.handleStatus)
 	mux.HandleFunc("/whoami", s.handleWhoami)
@@ -43,11 +48,15 @@ func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, aut
 	mux.HandleFunc("/read", s.handleRead)
 	mux.HandleFunc("/send", s.handleSend)
 	mux.HandleFunc("/send-photo", s.handleSendPhoto)
+	mux.HandleFunc("/join", s.handleJoin)
 	mux.HandleFunc("/proxy", s.handleProxy)
 	mux.HandleFunc("/proxy/clear", s.handleProxyClear)
 	mux.HandleFunc("/proxy/test", s.handleProxyTest)
 	mux.HandleFunc("/proxy/import", s.handleProxyImport)
 	mux.HandleFunc("/auto-read", s.handleAutoRead)
+	mux.HandleFunc("/allowlist", s.handleAllowlist)
+	mux.HandleFunc("/allowlist/add", s.handleAllowlistAdd)
+	mux.HandleFunc("/allowlist/remove", s.handleAllowlistRemove)
 	mux.HandleFunc("/settings", s.handleSettings)
 	mux.HandleFunc("/settings/profile", s.handleSettingsProfile)
 	mux.HandleFunc("/settings/username", s.handleSettingsUsername)
@@ -96,6 +105,28 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// checkAllowed enforces the chat allowlist for a chat-targeted
+// action. It writes the error response and returns false when the
+// chat is not allowed.
+func (s *Server) checkAllowed(ctx context.Context, w http.ResponseWriter, target string) bool {
+	allowed, err := s.client.AllowChat(ctx, s.allowlistPath, target)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return false
+	}
+	if !allowed {
+		writeError(w, http.StatusForbidden, "not_allowed", fmt.Sprintf("chat %q is not in the allowlist", target))
+		return false
+	}
+	return true
+}
+
+// audit records a mutating action in the audit log. Best effort: a
+// failed write never fails the action.
+func (s *Server) audit(action, chat, result, detail string) {
+	_ = audit.Log(s.auditPath, audit.Entry{Action: action, Chat: chat, Result: result, Detail: detail})
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -165,11 +196,15 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 	limit := queryInt(r, "limit", 20)
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
+	if !s.checkAllowed(ctx, w, chat) {
+		return
+	}
 	msgs, err := s.client.History(ctx, chat, limit)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
+	s.audit("read", chat, "ok", "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "messages": msgs})
 }
 
@@ -179,8 +214,9 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Chat string `json:"chat"`
-		Text string `json:"text"`
+		Chat    string `json:"chat"`
+		Text    string `json:"text"`
+		ReplyTo int    `json:"reply_to"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
@@ -192,11 +228,21 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	id, err := s.client.Send(ctx, req.Chat, req.Text)
+	if !s.checkAllowed(ctx, w, req.Chat) {
+		s.audit("send", req.Chat, "error: not in allowlist", "")
+		return
+	}
+	id, err := s.client.SendReply(ctx, req.Chat, req.Text, req.ReplyTo)
 	if err != nil {
+		s.audit("send", req.Chat, "error: "+err.Error(), "")
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
+	detail := ""
+	if req.ReplyTo > 0 {
+		detail = fmt.Sprintf("reply_to=%d", req.ReplyTo)
+	}
+	s.audit("send", req.Chat, "ok", detail)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message_id": id})
 }
 
@@ -223,12 +269,52 @@ func (s *Server) handleSendPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
 	defer cancel()
+	if !s.checkAllowed(ctx, w, req.Chat) {
+		s.audit("send-photo", req.Chat, "error: not in allowlist", req.File)
+		return
+	}
 	id, err := s.client.SendPhoto(ctx, req.Chat, req.File, req.Caption)
+	if err != nil {
+		s.audit("send-photo", req.Chat, "error: "+err.Error(), req.File)
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	s.audit("send-photo", req.Chat, "ok", req.File)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message_id": id})
+}
+
+// handleJoin joins a private channel or group via an invite link or hash.
+// Body: {"link": "https://t.me/+HASH"} or {"hash": "HASH"}.
+func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Link string `json:"link"`
+		Hash string `json:"hash"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	hash := strings.TrimSpace(req.Hash)
+	if hash == "" {
+		hash = strings.TrimSpace(req.Link)
+	}
+	if hash == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "link or hash is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	id, title, err := s.client.JoinInvite(ctx, hash)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message_id": id})
+	s.audit("join", strconv.FormatInt(id, 10), "ok", title)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "chat_id": id, "title": title})
 }
 
 // handleSettings returns the full account snapshot: profile, privacy
@@ -273,9 +359,11 @@ func (s *Server) handleSettingsProfile(w http.ResponseWriter, r *http.Request) {
 		About:     req.About,
 	})
 	if err != nil {
+		s.audit("settings-profile", "", "error: "+err.Error(), "")
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
+	s.audit("settings-profile", "", "ok", "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "profile": prof})
 }
 
@@ -301,9 +389,11 @@ func (s *Server) handleSettingsUsername(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	prof, err := s.client.UpdateUsername(ctx, *req.Username)
 	if err != nil {
+		s.audit("settings-username", "", "error: "+err.Error(), *req.Username)
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
+	s.audit("settings-username", "", "ok", *req.Username)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "profile": prof})
 }
 
@@ -333,9 +423,11 @@ func (s *Server) handleSettingsPrivacy(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	rule, err := s.client.SetPrivacy(ctx, req.Key, req.Rule, req.Allow, req.Deny)
 	if err != nil {
+		s.audit("settings-privacy", "", "error: "+err.Error(), req.Key+"="+req.Rule)
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
+	s.audit("settings-privacy", "", "ok", req.Key+"="+req.Rule)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": req.Key, "privacy": rule})
 }
 
@@ -376,9 +468,11 @@ func (s *Server) handleSettingsNotify(w http.ResponseWriter, r *http.Request) {
 		MuteUntil:    req.MuteUntil,
 	})
 	if err != nil {
+		s.audit("settings-notify", req.Peer, "error: "+err.Error(), "")
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
+	s.audit("settings-notify", req.Peer, "ok", "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "peer": req.Peer, "notify": updated})
 }
 
@@ -401,11 +495,17 @@ func (s *Server) handleSettingsBlock(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
+	if !s.checkAllowed(ctx, w, req.Chat) {
+		s.audit("settings-block", req.Chat, "error: not in allowlist", "")
+		return
+	}
 	ok, err := s.client.Block(ctx, req.Chat)
 	if err != nil {
+		s.audit("settings-block", req.Chat, "error: "+err.Error(), "")
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
+	s.audit("settings-block", req.Chat, "ok", "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "blocked": ok, "chat": req.Chat})
 }
 
@@ -429,11 +529,17 @@ func (s *Server) handleSettingsUnblock(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
+	if !s.checkAllowed(ctx, w, req.Chat) {
+		s.audit("settings-unblock", req.Chat, "error: not in allowlist", "")
+		return
+	}
 	ok, err := s.client.Unblock(ctx, req.Chat)
 	if err != nil {
+		s.audit("settings-unblock", req.Chat, "error: "+err.Error(), "")
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
+	s.audit("settings-unblock", req.Chat, "ok", "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "unblocked": ok, "chat": req.Chat})
 }
 
@@ -459,9 +565,11 @@ func (s *Server) handleSettingsRevokeSession(w http.ResponseWriter, r *http.Requ
 	defer cancel()
 	ok, err := s.client.RevokeSession(ctx, req.Hash)
 	if err != nil {
+		s.audit("settings-revoke-session", "", "error: "+err.Error(), fmt.Sprintf("hash=%d", req.Hash))
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
+	s.audit("settings-revoke-session", "", "ok", fmt.Sprintf("hash=%d", req.Hash))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revoked": ok, "hash": req.Hash})
 }
 
@@ -487,9 +595,11 @@ func (s *Server) handleSettingsPhoto(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	id, err := s.client.SetProfilePhoto(ctx, req.File)
 	if err != nil {
+		s.audit("settings-photo", "", "error: "+err.Error(), req.File)
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
+	s.audit("settings-photo", "", "ok", req.File)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "photo_id": id})
 }
 
@@ -503,9 +613,11 @@ func (s *Server) handleSettingsPhotoDelete(w http.ResponseWriter, r *http.Reques
 	defer cancel()
 	id, err := s.client.DeleteProfilePhoto(ctx)
 	if err != nil {
+		s.audit("settings-photo-delete", "", "error: "+err.Error(), "")
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
+	s.audit("settings-photo-delete", "", "ok", "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "photo_id": id})
 }
 
@@ -548,9 +660,11 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 			Secret:   strings.TrimSpace(req.Secret),
 		}
 		if err := config.SaveProxy(s.proxyPath, p); err != nil {
+			s.audit("proxy-set", "", "error: "+err.Error(), string(p.Type))
 			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
 		}
+		s.audit("proxy-set", "", "ok", string(p.Type))
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":    true,
 			"proxy": p.View(),
@@ -568,9 +682,11 @@ func (s *Server) handleProxyClear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := config.SaveProxy(s.proxyPath, config.ProxyConfig{Type: config.ProxyNone}); err != nil {
+		s.audit("proxy-clear", "", "error: "+err.Error(), "")
 		writeError(w, http.StatusServiceUnavailable, "proxy_error", err.Error())
 		return
 	}
+	s.audit("proxy-clear", "", "ok", "")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":    true,
 		"proxy": config.ProxyConfig{Type: config.ProxyNone}.View(),
@@ -620,9 +736,11 @@ func (s *Server) handleProxyImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := config.SaveProxy(s.proxyPath, p); err != nil {
+		s.audit("proxy-import", "", "error: "+err.Error(), "")
 		writeError(w, http.StatusServiceUnavailable, "proxy_error", err.Error())
 		return
 	}
+	s.audit("proxy-import", "", "ok", string(p.Type))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":    true,
 		"proxy": p.View(),
@@ -656,9 +774,11 @@ func (s *Server) handleAutoRead(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := config.SaveAutoRead(s.autoReadPath, *req.Enabled); err != nil {
+			s.audit("auto-read", "", "error: "+err.Error(), fmt.Sprintf("enabled=%v", *req.Enabled))
 			writeError(w, http.StatusServiceUnavailable, "auto_read_error", err.Error())
 			return
 		}
+		s.audit("auto-read", "", "ok", fmt.Sprintf("enabled=%v", *req.Enabled))
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":        true,
 			"auto_read": map[string]any{"enabled": *req.Enabled},
@@ -669,13 +789,124 @@ func (s *Server) handleAutoRead(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleAllowlist returns the chat allowlist (GET). An empty list
+// means "allow all".
+func (s *Server) handleAllowlist(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use GET")
+		return
+	}
+	l, err := config.LoadAllowlist(s.allowlistPath)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "allowlist_error", err.Error())
+		return
+	}
+	chats := l.Chats
+	if chats == nil {
+		chats = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "allowlist": map[string]any{"chats": chats}})
+}
+
+// handleAllowlistAdd adds a chat to the allowlist (POST).
+// Body: {"chat": "..."} (numeric ID or username).
+func (s *Server) handleAllowlistAdd(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Chat string `json:"chat"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	chat := strings.TrimSpace(req.Chat)
+	if chat == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "chat is required")
+		return
+	}
+	l, err := config.LoadAllowlist(s.allowlistPath)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "allowlist_error", err.Error())
+		return
+	}
+	for _, c := range l.Chats {
+		if config.NormalizeChatRef(c) == config.NormalizeChatRef(chat) {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "allowlist": map[string]any{"chats": l.Chats}})
+			return
+		}
+	}
+	l.Chats = append(l.Chats, chat)
+	if err := config.SaveAllowlist(s.allowlistPath, l); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "allowlist_error", err.Error())
+		return
+	}
+	s.audit("allowlist-add", chat, "ok", "")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "allowlist": map[string]any{"chats": l.Chats}})
+}
+
+// handleAllowlistRemove removes a chat from the allowlist (POST).
+// Body: {"chat": "..."}.
+func (s *Server) handleAllowlistRemove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Chat string `json:"chat"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	chat := strings.TrimSpace(req.Chat)
+	if chat == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "chat is required")
+		return
+	}
+	l, err := config.LoadAllowlist(s.allowlistPath)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "allowlist_error", err.Error())
+		return
+	}
+	kept := l.Chats[:0]
+	for _, c := range l.Chats {
+		if config.NormalizeChatRef(c) != config.NormalizeChatRef(chat) {
+			kept = append(kept, c)
+		}
+	}
+	l.Chats = kept
+	if l.Chats == nil {
+		l.Chats = []string{}
+	}
+	if err := config.SaveAllowlist(s.allowlistPath, l); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "allowlist_error", err.Error())
+		return
+	}
+	s.audit("allowlist-remove", chat, "ok", "")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "allowlist": map[string]any{"chats": l.Chats}})
+}
+
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use GET")
 		return
 	}
 	limit := queryInt(r, "limit", 50)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "events": s.events.Recent(limit)})
+	after := strings.TrimSpace(r.URL.Query().Get("after"))
+	var evs []events.Event
+	if after != "" {
+		evs = s.events.After(after, limit)
+	} else {
+		evs = s.events.Recent(limit)
+	}
+	cursor := ""
+	if len(evs) > 0 {
+		cursor = evs[len(evs)-1].ID
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "events": evs, "cursor": cursor})
 }
 
 func queryInt(r *http.Request, key string, def int) int {

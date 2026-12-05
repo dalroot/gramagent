@@ -1,9 +1,14 @@
 module github.com/dalroot/gramagent
 
-go 1.27.4
+// go 1.26.0 is the floor: gotd/td v0.170.0 requires it, and a higher
+// directive (e.g. 1.27.4) makes older Go toolchains try to download a
+// newer toolchain before `go test` can even run. Go 1.27.4 (the
+// project's toolchain) still builds and tests this fine.
+go 1.26.0
 
 require (
 	github.com/gotd/td v0.170.0
+	golang.org/x/crypto v0.54.0
 	golang.org/x/net v0.57.0
 	golang.org/x/term v0.48.0
 )
@@ -37,7 +42,6 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
-	golang.org/x/crypto v0.54.0 // indirect
 	golang.org/x/exp v0.0.0-20230725093048-515e97ebf090 // indirect
 	golang.org/x/mod v0.38.0 // indirect
 	golang.org/x/sync v0.22.0 // indirect

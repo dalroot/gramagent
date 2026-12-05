@@ -16,6 +16,7 @@
 //	read      read messages from a chat
 //	send      send a text message
 //	send-photo send a photo
+//	allowlist chat allowlist (show, add, remove)
 //	proxy     user proxy setting (SOCKS5, HTTP, MTProto)
 //	auto-read auto-read new messages (on/off/status)
 //	settings  full account settings (read and write)
@@ -44,6 +45,7 @@ import (
 
 	"github.com/gotd/td/tg"
 
+	"github.com/dalroot/gramagent/internal/audit"
 	"github.com/dalroot/gramagent/internal/auth"
 	"github.com/dalroot/gramagent/internal/client"
 	"github.com/dalroot/gramagent/internal/config"
@@ -87,6 +89,10 @@ func main() {
 		err = cmdSend(args)
 	case "send-photo":
 		err = cmdSendPhoto(args)
+	case "join":
+		err = cmdJoin(args)
+	case "allowlist":
+		err = cmdAllowlist(args)
 	case "proxy":
 		err = cmdProxy(args)
 	case "auto-read":
@@ -144,6 +150,8 @@ Commands:
                        send a text message (JSON)
   send-photo --chat X --file /path/img.jpg [--caption "..."]
                        send a photo (JSON)
+  join <t.me/+HASH or HASH>
+                       join a private channel/group via invite link (JSON)
   proxy show           show the user proxy setting (JSON, secrets masked)
   proxy set --type socks5|http|mtproto --host H --port P
                        [--user U --pass W] [--secret S]
@@ -199,9 +207,28 @@ func loadConfig() (config.Config, error) {
 	return config.Load()
 }
 
+// auditCLI records a mutating CLI action in the audit log. Best
+// effort: a failed write never fails the action.
+func auditCLI(cfg config.Config, action, chat, result, detail string) {
+	_ = audit.Log(cfg.AuditPath, audit.Entry{Action: action, Chat: chat, Result: result, Detail: detail})
+}
+
+// checkAllowedCLI enforces the chat allowlist for a one-shot CLI
+// action. An empty allowlist allows everything.
+func checkAllowedCLI(ctx context.Context, c *client.Client, cfg config.Config, chat string) error {
+	allowed, err := c.AllowChat(ctx, cfg.AllowlistPath, chat)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return fmt.Errorf("chat %q is not in the allowlist", chat)
+	}
+	return nil
+}
+
 // openClient builds a one-shot client and starts it.
 func openClient(ctx context.Context, cfg config.Config) (*client.Client, error) {
-	storage, err := session.NewFileStorage(cfg.SessionPath)
+	storage, err := session.NewFileStorageWithPassphrase(cfg.SessionPath, cfg.SessionPassphrase)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +306,7 @@ func cmdLogin(args []string) error {
 	if !cfg.Configured() {
 		return fmt.Errorf("telegram API credentials are not configured (set GRAMAGENT_APP_ID and GRAMAGENT_APP_HASH)")
 	}
-	storage, err := session.NewFileStorage(cfg.SessionPath)
+	storage, err := session.NewFileStorageWithPassphrase(cfg.SessionPath, cfg.SessionPassphrase)
 	if err != nil {
 		return err
 	}
@@ -394,10 +421,14 @@ func cmdRead(args []string) error {
 		return err
 	}
 	defer c.Close()
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		return err
+	}
 	msgs, err := c.History(ctx, *chat, *limit)
 	if err != nil {
 		return err
 	}
+	auditCLI(cfg, "read", *chat, "ok", "")
 	if msgs == nil {
 		msgs = []client.Message{}
 	}
@@ -406,11 +437,12 @@ func cmdRead(args []string) error {
 }
 
 // cmdSend sends a text message. Usage: send --chat X --text "..."
-// or: send <chat> <text...>
+// [--reply-to <id>] or: send <chat> <text...>
 func cmdSend(args []string) error {
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
 	chat := fs.String("chat", "", "chat username, phone or t.me link")
 	text := fs.String("text", "", "message text")
+	replyTo := fs.Int("reply-to", 0, "message ID to reply to (threaded reply)")
 	fs.SetOutput(os.Stderr)
 	_ = fs.Parse(args)
 	rest := fs.Args()
@@ -432,10 +464,20 @@ func cmdSend(args []string) error {
 		return err
 	}
 	defer c.Close()
-	id, err := c.Send(ctx, *chat, *text)
-	if err != nil {
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		auditCLI(cfg, "send", *chat, "error: not in allowlist", "")
 		return err
 	}
+	id, err := c.SendReply(ctx, *chat, *text, *replyTo)
+	if err != nil {
+		auditCLI(cfg, "send", *chat, "error: "+err.Error(), "")
+		return err
+	}
+	detail := ""
+	if *replyTo > 0 {
+		detail = fmt.Sprintf("reply_to=%d", *replyTo)
+	}
+	auditCLI(cfg, "send", *chat, "ok", detail)
 	printJSON(map[string]any{"ok": true, "message_id": id})
 	return nil
 }
@@ -463,12 +505,111 @@ func cmdSendPhoto(args []string) error {
 		return err
 	}
 	defer c.Close()
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		auditCLI(cfg, "send-photo", *chat, "error: not in allowlist", *file)
+		return err
+	}
 	id, err := c.SendPhoto(ctx, *chat, *file, *caption)
+	if err != nil {
+		auditCLI(cfg, "send-photo", *chat, "error: "+err.Error(), *file)
+		return err
+	}
+	auditCLI(cfg, "send-photo", *chat, "ok", *file)
+	printJSON(map[string]any{"ok": true, "message_id": id})
+	return nil
+}
+
+// cmdJoin joins a private channel/group via an invite link or hash.
+// Usage: join <t.me/+HASH or HASH>
+// Note: no allowlist pre-check — a chat that has not been joined yet
+// cannot be on the allowlist; the join itself is audited.
+func cmdJoin(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("join: an invite link or hash is required (join <t.me/+HASH>)")
+	}
+	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
-	printJSON(map[string]any{"ok": true, "message_id": id})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	id, title, err := c.JoinInvite(ctx, args[0])
+	if err != nil {
+		auditCLI(cfg, "join", args[0], "error: "+err.Error(), "")
+		return err
+	}
+	auditCLI(cfg, "join", strconv.FormatInt(id, 10), "ok", title)
+	printJSON(map[string]any{"ok": true, "chat_id": id, "title": title})
 	return nil
+}
+
+// cmdAllowlist manages the chat allowlist. Subcommands: show (no
+// args, or just `allowlist`), add <chat>, remove <chat>. The list is
+// stored in allowlist.json (0600); an empty list allows everything.
+func cmdAllowlist(args []string) error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	if len(args) == 0 || args[0] == "show" {
+		l, err := config.LoadAllowlist(cfg.AllowlistPath)
+		if err != nil {
+			return err
+		}
+		chats := l.Chats
+		if chats == nil {
+			chats = []string{}
+		}
+		printJSON(map[string]any{"ok": true, "allowlist": map[string]any{"chats": chats}})
+		return nil
+	}
+	switch args[0] {
+	case "add", "remove":
+		if len(args) < 2 || strings.TrimSpace(args[1]) == "" {
+			return fmt.Errorf("allowlist %s: a chat is required (numeric ID or username)", args[0])
+		}
+		chat := strings.TrimSpace(args[1])
+		l, err := config.LoadAllowlist(cfg.AllowlistPath)
+		if err != nil {
+			return err
+		}
+		if args[0] == "add" {
+			found := false
+			for _, c := range l.Chats {
+				if config.NormalizeChatRef(c) == config.NormalizeChatRef(chat) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				l.Chats = append(l.Chats, chat)
+			}
+		} else {
+			kept := l.Chats[:0]
+			for _, c := range l.Chats {
+				if config.NormalizeChatRef(c) != config.NormalizeChatRef(chat) {
+					kept = append(kept, c)
+				}
+			}
+			l.Chats = kept
+			if l.Chats == nil {
+				l.Chats = []string{}
+			}
+		}
+		if err := config.SaveAllowlist(cfg.AllowlistPath, l); err != nil {
+			return err
+		}
+		auditCLI(cfg, "allowlist-"+args[0], chat, "ok", "")
+		printJSON(map[string]any{"ok": true, "allowlist": map[string]any{"chats": l.Chats}})
+		return nil
+	default:
+		return fmt.Errorf("allowlist: unknown subcommand %q (show, add, remove)", args[0])
+	}
 }
 
 // cmdProxy manages the user proxy setting (Telegram Desktop-style
@@ -546,6 +687,8 @@ func cmdProxySet(args []string) error {
 	if err := config.SaveProxy(path, p); err != nil {
 		return err
 	}
+	cfg, _ := loadConfig()
+	auditCLI(cfg, "proxy-set", "", "ok", string(p.Type))
 	printJSON(map[string]any{
 		"ok":    true,
 		"proxy": p.View(),
@@ -562,6 +705,8 @@ func cmdProxyClear() error {
 	if err := config.SaveProxy(path, config.ProxyConfig{Type: config.ProxyNone}); err != nil {
 		return err
 	}
+	cfg, _ := loadConfig()
+	auditCLI(cfg, "proxy-clear", "", "ok", "")
 	printJSON(map[string]any{
 		"ok":    true,
 		"proxy": config.ProxyConfig{Type: config.ProxyNone}.View(),
@@ -603,6 +748,8 @@ func cmdProxyImport(args []string) error {
 	if err := config.SaveProxy(path, p); err != nil {
 		return err
 	}
+	cfg, _ := loadConfig()
+	auditCLI(cfg, "proxy-import", "", "ok", string(p.Type))
 	printJSON(map[string]any{
 		"ok":    true,
 		"proxy": p.View(),
@@ -630,6 +777,7 @@ func cmdAutoRead(args []string) error {
 		if err := config.SaveAutoRead(cfg.AutoReadPath, enabled); err != nil {
 			return err
 		}
+		auditCLI(cfg, "auto-read", "", "ok", fmt.Sprintf("enabled=%v", enabled))
 		printJSON(map[string]any{
 			"ok":        true,
 			"auto_read": map[string]any{"enabled": enabled},
@@ -766,6 +914,7 @@ func cmdSettingsProfile(args []string) error {
 	if err != nil {
 		return err
 	}
+	auditCLI(cfg, "settings-profile", "", "ok", "")
 	printJSON(map[string]any{"ok": true, "profile": prof})
 	return nil
 }
@@ -795,6 +944,7 @@ func cmdSettingsUsername(args []string) error {
 	if err != nil {
 		return err
 	}
+	auditCLI(cfg, "settings-username", "", "ok", *username)
 	printJSON(map[string]any{"ok": true, "profile": prof})
 	return nil
 }
@@ -856,6 +1006,7 @@ func cmdSettingsPrivacy(args []string) error {
 	if err != nil {
 		return err
 	}
+	auditCLI(cfg, "settings-privacy", "", "ok", *key+"="+*rule)
 	printJSON(map[string]any{"ok": true, "key": *key, "privacy": updated})
 	return nil
 }
@@ -914,6 +1065,7 @@ func cmdSettingsNotify(args []string) error {
 	if err != nil {
 		return err
 	}
+	auditCLI(cfg, "settings-notify", *chat, "ok", "")
 	printJSON(map[string]any{"ok": true, "peer": *chat, "notify": updated})
 	return nil
 }
@@ -947,11 +1099,16 @@ func cmdSettingsBlockUnblock(args []string, name string, block bool) error {
 		return err
 	}
 	defer c.Close()
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		auditCLI(cfg, name, *chat, "error: not in allowlist", "")
+		return err
+	}
 	if block {
 		ok, err := c.Block(ctx, *chat)
 		if err != nil {
 			return err
 		}
+		auditCLI(cfg, "settings-block", *chat, "ok", "")
 		printJSON(map[string]any{"ok": true, "blocked": ok, "chat": *chat})
 		return nil
 	}
@@ -959,6 +1116,7 @@ func cmdSettingsBlockUnblock(args []string, name string, block bool) error {
 	if err != nil {
 		return err
 	}
+	auditCLI(cfg, "settings-unblock", *chat, "ok", "")
 	printJSON(map[string]any{"ok": true, "unblocked": ok, "chat": *chat})
 	return nil
 }
@@ -988,6 +1146,7 @@ func cmdSettingsRevoke(args []string) error {
 	if err != nil {
 		return err
 	}
+	auditCLI(cfg, "settings-revoke-session", "", "ok", fmt.Sprintf("hash=%d", *hash))
 	printJSON(map[string]any{"ok": true, "revoked": ok, "hash": *hash})
 	return nil
 }
@@ -1017,6 +1176,7 @@ func cmdSettingsPhoto(args []string) error {
 	if err != nil {
 		return err
 	}
+	auditCLI(cfg, "settings-photo", "", "ok", *file)
 	printJSON(map[string]any{"ok": true, "photo_id": id})
 	return nil
 }
@@ -1041,6 +1201,7 @@ func cmdSettingsPhotoDelete(args []string) error {
 	if err != nil {
 		return err
 	}
+	auditCLI(cfg, "settings-photo-delete", "", "ok", "")
 	printJSON(map[string]any{"ok": true, "photo_id": id})
 	return nil
 }

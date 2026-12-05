@@ -105,6 +105,12 @@ Send a text message. Body:
 {"chat": "@example", "text": "hello from gramagent"}
 ```
 
+Optional `reply_to` sends it as a threaded reply to that message ID:
+
+```json
+{"chat": "@example", "text": "replying", "reply_to": 42}
+```
+
 Response:
 
 ```json
@@ -121,13 +127,34 @@ Upload a local image file and send it as a photo. Body:
 {"chat": "@example", "file": "/abs/path.jpg", "caption": "hello"}
 ```
 
-`file` is a path the daemon can read on this machine. Response:
+`file` is a path the daemon can read on this machine. Only absolute
+paths under the configured photo directories are accepted (default
+`~/workspace` and `/tmp`, see `GRAMAGENT_PHOTO_DIRS`); anything
+outside them, including traversal (`..`), is rejected. Response:
 
 ```json
 {"ok": true, "message_id": 43}
 ```
 
 `message_id` is 0 if Telegram did not report one.
+
+## `POST /join`
+
+Join a private channel or group via its invite link or hash. Body
+(`link` or `hash`, either one):
+
+```json
+{"link": "https://t.me/+9FphHMc-aiAzNGRh"}
+```
+
+Response:
+
+```json
+{"ok": true, "chat_id": 4382000216, "title": "گزارش روزنه"}
+```
+
+If the account is already a member, it returns the chat without
+joining again.
 
 ## `GET /settings`
 
@@ -285,13 +312,22 @@ Accepts `t.me/proxy`, `t.me/socks`, `tg://proxy` and `tg://socks` links.
 ## `GET /events?limit=50`
 
 The most recent real-time events (new messages received while the
-daemon runs), oldest first.
+daemon runs), oldest first. Every event has a stable unique ID
+(`<chat_id>:<message_id>`) and events are deduplicated on append, so
+the same message is never stored twice. The ring survives daemon
+restarts: recent events are reloaded from `events.jsonl` on startup.
+
+`?after=<id>` returns only events after that ID, for resuming from a
+cursor; the response carries the cursor of the last returned event
+(`""` when there are no events after the cursor).
 
 ```json
 {
   "ok": true,
+  "cursor": "987654321:44",
   "events": [
     {
+      "id": "987654321:44",
       "type": "new_message",
       "time": "2026-12-04T21:00:00Z",
       "chat_id": 987654321,
@@ -309,6 +345,9 @@ daemon runs), oldest first.
 
 `auto_read` is present and `true` when the daemon marked that message
 as read on arrival (auto-read enabled and the read succeeded).
+Media-only messages (no text) are emitted too, with a `media` field
+(`photo`, `video`, `sticker`, `voice`, `document`, …) instead of
+`text`.
 
 ## `GET /auto-read` / `POST /auto-read`
 
@@ -323,12 +362,43 @@ immediately — no daemon restart needed. `POST` body:
 {"ok": true, "auto_read": {"enabled": true}}
 ```
 
+## `GET /allowlist` / `POST /allowlist/add` / `POST /allowlist/remove`
+
+The chat allowlist: which chats the daemon and CLI may read from or
+send to. Entries are numeric chat IDs or usernames (with or without
+`@`, `t.me/` links work too). An empty list means "allow all"
+(backward compatible) — the allowlist only restricts once it has at
+least one entry. It is stored in `allowlist.json` (0600) and enforced
+on `/read`, `/send`, `/send-photo` and the `/settings/block` and
+`/settings/unblock` writes. A blocked request gets HTTP 403
+(`not_allowed`).
+
+```json
+{"ok": true, "allowlist": {"chats": ["8629398713", "@u7fb8653a"]}}
+```
+
+Add/remove bodies: `{"chat": "..."}`. Adding a chat that is already
+listed is a no-op.
+
+## Audit log
+
+Every mutating API/CLI action is appended to `audit.jsonl` (0600) in
+the config directory as one JSON line per action: time, action, chat,
+result (`ok` or `error: …`), and a detail string when relevant.
+Auto-read itself is not audited — it would flood the log. The log is
+local only and is never committed to the repo.
+
+```json
+{"time": "2026-12-05T09:56:24Z", "action": "send", "chat": "8629398713", "result": "ok", "detail": "reply_to=22"}
+```
+
 ## Errors
 
 | HTTP | `code` | Meaning |
 |---|---|---|
 | 400 | `bad_request` | missing/invalid parameters |
 | 401 | `unauthorized` | missing or wrong Bearer token |
+| 403 | `not_allowed` | chat is not in the allowlist |
 | 405 | `method_not_allowed` | wrong HTTP method |
 | 503 | `not_logged_in` | session is not authorized |
 | 503 | `telegram_error` | Telegram RPC failed (message has details) |

@@ -121,8 +121,10 @@ non-zero (except `status`, which always exits 0).
 | `whoami` | The logged-in account |
 | `chats [--limit N]` | Recent dialogs, newest first |
 | `read --chat X [--limit N]` | Messages from a chat — and marks them as read |
-| `send --chat X --text "..."` | Send a text message |
+| `send --chat X --text "..." [--reply-to N]` | Send a text message (optionally as a threaded reply) |
 | `send-photo --chat X --file /path/img.jpg [--caption "..."]` | Send a photo |
+| `join <t.me/+HASH or HASH>` | Join a private channel/group via its invite link |
+| `allowlist [show]` / `allowlist add X` / `allowlist remove X` | Chat allowlist (empty = allow all) |
 | `proxy show` | Current user proxy setting (secrets masked) |
 | `proxy set --type socks5\|http\|mtproto --host H --port P [--user U --pass W] [--secret S]` | Set the user proxy (applies on next daemon start) |
 | `proxy clear` | Remove the user proxy |
@@ -155,8 +157,10 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `GET /whoami` | The logged-in account |
 | `GET /chats?limit=20` | Recent dialogs |
 | `GET /read?chat=X&limit=20` | Messages from a chat (marks them as read) |
-| `POST /send` | Send a text message |
+| `POST /send` | Send a text message (optional `reply_to` for threaded replies) |
 | `POST /send-photo` | Send a photo from a local file |
+| `POST /join` | Join a private channel/group via invite link or hash |
+| `GET /allowlist` / `POST /allowlist/add` / `POST /allowlist/remove` | Chat allowlist (empty = allow all) |
 | `GET /proxy` / `POST /proxy` | Show / set the user proxy (secrets masked) |
 | `POST /proxy/clear` | Remove the user proxy |
 | `POST /proxy/test` | Verify the proxy reaches Telegram |
@@ -170,7 +174,7 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `POST /settings/block` / `POST /settings/unblock` | Block / unblock a peer |
 | `POST /settings/revoke-session` | Terminate a session by hash |
 | `POST /settings/photo` / `POST /settings/photo-delete` | Set / delete the profile photo |
-| `GET /events?limit=50` | Recent real-time events |
+| `GET /events?limit=50` | Recent real-time events (stable IDs, `?after=<id>` cursor) |
 
 ## Configuration
 
@@ -184,6 +188,8 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `GRAMAGENT_CONFIG_DIR` | `tdata/` if portable, else `~/.config/gramagent` | Session + `.env` + `proxy.json` |
 | `GRAMAGENT_DATA_DIR` | `tdata/` if portable, else `~/.local/share/gramagent` | `events.jsonl` |
 | `GRAMAGENT_PROXY` | — | Egress proxy URL (`http://…`, HTTP CONNECT) |
+| `GRAMAGENT_SESSION_PASSPHRASE` | — | Encrypts the session file at rest (AES-256-GCM, scrypt); empty = plaintext `0600` file as before |
+| `GRAMAGENT_PHOTO_DIRS` | `~/workspace,/tmp` | Comma-separated directories photos must live under (`/send-photo`, profile photo) |
 | `GRAMAGENT_PROXY_TYPE` / `_HOST` / `_PORT` / `_USER` / `_PASS` / `_SECRET` | — | Override the user proxy from the environment |
 
 Credentials are read from the environment first, then from `.env`.
@@ -221,6 +227,21 @@ copied as one unit. Otherwise state splits between
 - The API binds loopback only (non-loopback addresses are refused).
 - API token, session file and `proxy.json` are all `0600`; config and
   data directories are `0700`.
+- Chat allowlist (`allowlist.json`, `0600`): when non-empty, only the
+  listed chats may be read from or sent to — enforced on `/read`,
+  `/send`, `/send-photo` and the `/settings/block` and `/settings/unblock`
+  writes, in the API and the CLI. Empty means allow all.
+- Audit log (`audit.jsonl`, `0600`): every mutating API/CLI action is
+  appended as one JSON line (time, action, chat, result). Auto-read
+  itself is not audited — it would flood the log.
+- Photo path restriction: `/send-photo` and profile photos only accept
+  absolute paths under `GRAMAGENT_PHOTO_DIRS` (default `~/workspace`
+  and `/tmp`); traversal out is rejected.
+- Session encryption at rest (opt-in): with
+  `GRAMAGENT_SESSION_PASSPHRASE` set, the session file is encrypted
+  with AES-256-GCM (scrypt key derivation). A plaintext session made
+  before enabling it keeps working and is encrypted on the next store;
+  losing the passphrase makes the session unreadable — keep it safe.
 - `tdata/`, `.env`, session files and `events.jsonl` are gitignored
   and must never be committed — the repo carries no credentials.
 - Proxy passwords and MTProto secrets are stored only in `proxy.json`
@@ -233,12 +254,13 @@ copied as one unit. Otherwise state splits between
 
 ```
 cmd/gramagent/        CLI entrypoint (login, daemon, status, whoami, chats, read, send, events, settings, proxy)
-internal/config/      env + .env config, token generation (0600), proxy setting (proxy.json, 0600)
-internal/session/     MTProto session file storage (0600)
-internal/client/      gotd wrapper: status, dialogs, history (marks read), send, send-photo, settings, proxy dialers + link parser
+internal/audit/       append-only audit log (audit.jsonl, 0600)
+internal/config/      env + .env config, token generation (0600), proxy setting (proxy.json, 0600), auto-read flag, chat allowlist
+internal/session/     MTProto session file storage (0600), optional AES-256-GCM encryption at rest
+internal/client/      gotd wrapper: status, dialogs, history (marks read), send, threaded replies, send-photo, join via invite, settings, proxy dialers + link parser
 internal/auth/        phone-code login, QR login
 internal/api/         local HTTP API (127.0.0.1 only, Bearer token)
-internal/events/      real-time event sink (events.jsonl + ring buffer)
+internal/events/      real-time event sink (events.jsonl + ring buffer, stable IDs, dedup, cursor, survives restarts)
 internal/daemon/      always-on wiring: client + updates + API
 docs/                 ARCHITECTURE.md, API.md
 ```
