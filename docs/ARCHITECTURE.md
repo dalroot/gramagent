@@ -141,7 +141,7 @@ writer of the events file.
 are thin: validate input, call `client` with a timeout context,
 encode the JSON envelope. The server shuts down gracefully on
 context cancellation. Routes: `/status`, `/whoami`, `/chats`, `/read`,
-`/send`, `/send-photo`, `/proxy*` (show/set/clear/test/import),
+`/send`, `/send-photo`, `/send-video`, `/proxy*` (show/set/clear/test/import),
 `/settings*` (snapshot, profile, username, privacy, notify, block,
 unblock, revoke-session, photo), `/events` — see [API.md](API.md).
 

@@ -171,6 +171,31 @@ outside them, including traversal (`..`), is rejected. Response:
 
 `message_id` is 0 if Telegram did not report one.
 
+## `POST /send-video`
+
+Upload a local video file and send it as a video message. Body:
+
+```json
+{"chat": "@example", "file": "/abs/path.mp4", "caption": "hello"}
+```
+
+`file` is a path the daemon can read on this machine. Only absolute
+paths under the configured photo directories are accepted (default
+`~/workspace` and `/tmp`, see `GRAMAGENT_PHOTO_DIRS`); anything
+outside them, including traversal (`..`), is rejected. Duration and
+resolution are read from the MP4 header when possible and sent as
+video attributes (streaming enabled); files that are not MP4, or
+whose header cannot be read, are still sent without attributes.
+Videos up to 2 GiB are accepted. The request timeout is 10 minutes,
+so a large upload on a slow link has room to finish. `chat` may be
+`me` for Saved Messages. Response:
+
+```json
+{"ok": true, "message_id": 43}
+```
+
+`message_id` is 0 if Telegram did not report one.
+
 ## `POST /join`
 
 Join a private channel or group via its invite link or hash. Body
@@ -402,7 +427,7 @@ send to. Entries are numeric chat IDs or usernames (with or without
 `@`, `t.me/` links work too). An empty list means "allow all"
 (backward compatible) — the allowlist only restricts once it has at
 least one entry. It is stored in `allowlist.json` (0600) and enforced
-on `/read`, `/send`, `/send-photo` and the `/settings/block` and
+on `/read`, `/send`, `/send-photo`, `/send-video` and the `/settings/block` and
 `/settings/unblock` writes. A blocked request gets HTTP 403
 (`not_allowed`).
 

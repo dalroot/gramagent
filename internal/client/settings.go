@@ -513,7 +513,7 @@ func (c *Client) RevokeSession(ctx context.Context, hash int64) (bool, error) {
 // SetProfilePhoto uploads a local image file and sets it as the
 // account's profile photo. Returns the new photo ID.
 func (c *Client) SetProfilePhoto(ctx context.Context, filePath string) (int64, error) {
-	if err := c.checkPhotoPath(filePath); err != nil {
+	if err := c.checkMediaPath(filePath); err != nil {
 		return 0, err
 	}
 	f, err := os.Open(filePath)

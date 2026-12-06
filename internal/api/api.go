@@ -49,6 +49,7 @@ func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, aut
 	mux.HandleFunc("/export", s.handleExport)
 	mux.HandleFunc("/send", s.handleSend)
 	mux.HandleFunc("/send-photo", s.handleSendPhoto)
+	mux.HandleFunc("/send-video", s.handleSendVideo)
 	mux.HandleFunc("/join", s.handleJoin)
 	mux.HandleFunc("/proxy", s.handleProxy)
 	mux.HandleFunc("/proxy/clear", s.handleProxyClear)
@@ -309,6 +310,44 @@ func (s *Server) handleSendPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit("send-photo", req.Chat, "ok", req.File)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message_id": id})
+}
+
+// handleSendVideo uploads a local video file and sends it as a video.
+// Body: {"chat": "...", "file": "/abs/path.mp4", "caption": "..."}.
+// The file path is read by the daemon on this machine. The timeout is
+// generous: a large video upload can take minutes on a slow link.
+func (s *Server) handleSendVideo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Chat    string `json:"chat"`
+		File    string `json:"file"`
+		Caption string `json:"caption"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(req.Chat) == "" || strings.TrimSpace(req.File) == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "chat and file are required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 600*time.Second)
+	defer cancel()
+	if !s.checkAllowed(ctx, w, req.Chat) {
+		s.audit("send-video", req.Chat, "error: not in allowlist", req.File)
+		return
+	}
+	id, err := s.client.SendVideo(ctx, req.Chat, req.File, req.Caption)
+	if err != nil {
+		s.audit("send-video", req.Chat, "error: "+err.Error(), req.File)
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	s.audit("send-video", req.Chat, "ok", req.File)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message_id": id})
 }
 

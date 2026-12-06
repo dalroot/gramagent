@@ -47,9 +47,10 @@ type Config struct {
 	// AuditPath is the append-only audit log (audit.jsonl, 0600).
 	// Never committed to the repo.
 	AuditPath string
-	// PhotoDirs are the directories local files for /send-photo and
-	// profile photos must live under. From GRAMAGENT_PHOTO_DIRS
-	// (comma-separated); default ~/workspace and /tmp.
+	// PhotoDirs are the directories local files for /send-photo,
+	// /send-video and profile photos must live under. From
+	// GRAMAGENT_PHOTO_DIRS (comma-separated); default ~/workspace
+	// and /tmp.
 	PhotoDirs []string
 	// SessionPassphrase, from GRAMAGENT_SESSION_PASSPHRASE, encrypts
 	// the session file at rest when set. Empty means the session is

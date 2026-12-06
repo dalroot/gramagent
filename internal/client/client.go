@@ -497,16 +497,17 @@ func (c *Client) AllowChat(ctx context.Context, allowlistPath, target string) (b
 	return l.Allows(id, target), nil
 }
 
-// checkPhotoPath verifies a local file may be used for a photo: it
-// must exist, be absolute, and live under one of the configured photo
-// directories (symlinks resolved, so no traversal out).
-func (c *Client) checkPhotoPath(path string) error {
+// checkMediaPath verifies a local file may be sent as media: it must
+// exist, be absolute, and live under one of the configured photo
+// directories (symlinks resolved, so no traversal out). The same
+// directories gate /send-photo and /send-video.
+func (c *Client) checkMediaPath(path string) error {
 	if !filepath.IsAbs(path) {
-		return fmt.Errorf("photo path must be absolute: %s", path)
+		return fmt.Errorf("file path must be absolute: %s", path)
 	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return fmt.Errorf("photo file not accessible: %w", err)
+		return fmt.Errorf("file not accessible: %w", err)
 	}
 	for _, dir := range c.cfg.PhotoDirs {
 		abs, err := filepath.Abs(dir)
@@ -520,14 +521,14 @@ func (c *Client) checkPhotoPath(path string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("photo path %s is outside the allowed directories (%s)", path, strings.Join(c.cfg.PhotoDirs, ", "))
+	return fmt.Errorf("file path %s is outside the allowed directories (%s)", path, strings.Join(c.cfg.PhotoDirs, ", "))
 }
 
 // SendPhoto uploads a local image file and sends it as a photo,
 // optionally with a caption. Returns the sent message ID (0 if
 // Telegram did not report one).
 func (c *Client) SendPhoto(ctx context.Context, peer, filePath, caption string) (int, error) {
-	if err := c.checkPhotoPath(filePath); err != nil {
+	if err := c.checkMediaPath(filePath); err != nil {
 		return 0, err
 	}
 	inputPeer, err := c.ResolvePeer(ctx, peer)
@@ -631,6 +632,12 @@ func updatesChats(upd tg.UpdatesClass) []tg.ChatClass {
 func (c *Client) ResolvePeer(ctx context.Context, target string) (tg.InputPeerClass, error) {
 	sender := message.NewSender(c.api)
 	target = strings.TrimSpace(target)
+	// "me" is Saved Messages: the account talking to itself. No
+	// dialog lookup is needed for it.
+	switch strings.ToLower(target) {
+	case "me", "self", "saved", "saved messages":
+		return &tg.InputPeerSelf{}, nil
+	}
 	if strings.HasPrefix(target, "+") {
 		return sender.ResolvePhone(target).AsInputPeer(ctx)
 	}

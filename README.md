@@ -99,6 +99,7 @@ curl -H "Authorization: Bearer $(grep GRAMAGENT_API_TOKEN tdata/.env | cut -d= -
 ./gramagent read --chat @example --limit 5
 ./gramagent send --chat @example --text "hello from gramagent"
 ./gramagent send-photo --chat @example --file /tmp/photo.jpg --caption "hi"
+./gramagent send-video --chat me --file /tmp/video.mp4 --caption "ep1"
 ./gramagent settings
 ./gramagent proxy show
 ./gramagent events --limit 10
@@ -126,6 +127,7 @@ non-zero (except `status`, which always exits 0).
 | `export --chat X [--out file.json] [--max N]` | Export a chat's full history to a JSON file, oldest first |
 | `send --chat X --text "..." [--reply-to N]` | Send a text message (optionally as a threaded reply) |
 | `send-photo --chat X --file /path/img.jpg [--caption "..."]` | Send a photo |
+| `send-video --chat X --file /path/video.mp4 [--caption "..."]` | Send a video (duration/resolution read from the MP4 header) |
 | `join <t.me/+HASH or HASH>` | Join a private channel/group via its invite link |
 | `allowlist [show]` / `allowlist add X` / `allowlist remove X` | Chat allowlist (empty = allow all) |
 | `proxy show` | Current user proxy setting (secrets masked) |
@@ -163,6 +165,7 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `GET /export?chat=X&max=0` | A chat's full history as one JSON payload, oldest first (`max` 0 = all) |
 | `POST /send` | Send a text message (optional `reply_to` for threaded replies) |
 | `POST /send-photo` | Send a photo from a local file |
+| `POST /send-video` | Send a video from a local file |
 | `POST /join` | Join a private channel/group via invite link or hash |
 | `GET /allowlist` / `POST /allowlist/add` / `POST /allowlist/remove` | Chat allowlist (empty = allow all) |
 | `GET /proxy` / `POST /proxy` | Show / set the user proxy (secrets masked) |
@@ -193,7 +196,7 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `GRAMAGENT_DATA_DIR` | `tdata/` if portable, else `~/.local/share/gramagent` | `events.jsonl` |
 | `GRAMAGENT_PROXY` | — | Egress proxy URL (`http://…`, HTTP CONNECT) |
 | `GRAMAGENT_SESSION_PASSPHRASE` | — | Encrypts the session file at rest (AES-256-GCM, scrypt); empty = plaintext `0600` file as before |
-| `GRAMAGENT_PHOTO_DIRS` | `~/workspace,/tmp` | Comma-separated directories photos must live under (`/send-photo`, profile photo) |
+| `GRAMAGENT_PHOTO_DIRS` | `~/workspace,/tmp` | Comma-separated directories media files must live under (`/send-photo`, `/send-video`, profile photo) |
 | `GRAMAGENT_PROXY_TYPE` / `_HOST` / `_PORT` / `_USER` / `_PASS` / `_SECRET` | — | Override the user proxy from the environment |
 
 Credentials are read from the environment first, then from `.env`.
@@ -233,12 +236,12 @@ copied as one unit. Otherwise state splits between
   data directories are `0700`.
 - Chat allowlist (`allowlist.json`, `0600`): when non-empty, only the
   listed chats may be read from or sent to — enforced on `/read`,
-  `/send`, `/send-photo` and the `/settings/block` and `/settings/unblock`
+  `/send`, `/send-photo`, `/send-video` and the `/settings/block` and `/settings/unblock`
   writes, in the API and the CLI. Empty means allow all.
 - Audit log (`audit.jsonl`, `0600`): every mutating API/CLI action is
   appended as one JSON line (time, action, chat, result). Auto-read
   itself is not audited — it would flood the log.
-- Photo path restriction: `/send-photo` and profile photos only accept
+- Photo path restriction: `/send-photo`, `/send-video` and profile photos only accept
   absolute paths under `GRAMAGENT_PHOTO_DIRS` (default `~/workspace`
   and `/tmp`); traversal out is rejected.
 - Session encryption at rest (opt-in): with
@@ -261,7 +264,7 @@ cmd/gramagent/        CLI entrypoint (login, daemon, status, whoami, chats, read
 internal/audit/       append-only audit log (audit.jsonl, 0600)
 internal/config/      env + .env config, token generation (0600), proxy setting (proxy.json, 0600), auto-read flag, chat allowlist
 internal/session/     MTProto session file storage (0600), optional AES-256-GCM encryption at rest
-internal/client/      gotd wrapper: status, dialogs, history (marks read), send, threaded replies, send-photo, join via invite, settings, proxy dialers + link parser
+internal/client/      gotd wrapper: status, dialogs, history (marks read), send, threaded replies, send-photo, send-video, join via invite, settings, proxy dialers + link parser
 internal/auth/        phone-code login, QR login
 internal/api/         local HTTP API (127.0.0.1 only, Bearer token)
 internal/events/      real-time event sink (events.jsonl + ring buffer, stable IDs, dedup, cursor, survives restarts)

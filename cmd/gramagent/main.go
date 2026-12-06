@@ -93,6 +93,8 @@ func main() {
 		err = cmdSend(args)
 	case "send-photo":
 		err = cmdSendPhoto(args)
+	case "send-video":
+		err = cmdSendVideo(args)
 	case "join":
 		err = cmdJoin(args)
 	case "allowlist":
@@ -156,6 +158,8 @@ Commands:
                        send a text message (JSON)
   send-photo --chat X --file /path/img.jpg [--caption "..."]
                        send a photo (JSON)
+  send-video --chat X --file /path/video.mp4 [--caption "..."]
+                       send a video (JSON)
   join <t.me/+HASH or HASH>
                        join a private channel/group via invite link (JSON)
   proxy show           show the user proxy setting (JSON, secrets masked)
@@ -583,6 +587,44 @@ func cmdSendPhoto(args []string) error {
 		return err
 	}
 	auditCLI(cfg, "send-photo", *chat, "ok", *file)
+	printJSON(map[string]any{"ok": true, "message_id": id})
+	return nil
+}
+
+// cmdSendVideo sends a video. Usage:
+// send-video --chat X --file /path/video.mp4 [--caption "..."]
+// The 10-minute timeout covers large uploads on slow links.
+func cmdSendVideo(args []string) error {
+	fs := flag.NewFlagSet("send-video", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat username, phone, t.me link, numeric chat ID, or 'me' for Saved Messages")
+	file := fs.String("file", "", "local video file to send")
+	caption := fs.String("caption", "", "video caption")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*chat) == "" || strings.TrimSpace(*file) == "" {
+		return fmt.Errorf("send-video: --chat and --file are required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		auditCLI(cfg, "send-video", *chat, "error: not in allowlist", *file)
+		return err
+	}
+	id, err := c.SendVideo(ctx, *chat, *file, *caption)
+	if err != nil {
+		auditCLI(cfg, "send-video", *chat, "error: "+err.Error(), *file)
+		return err
+	}
+	auditCLI(cfg, "send-video", *chat, "ok", *file)
 	printJSON(map[string]any{"ok": true, "message_id": id})
 	return nil
 }
