@@ -127,8 +127,77 @@ like `GET /read`.
 ```
 
 The CLI equivalent writes the same history to a file:
-`export --chat X [--out file.json] [--max N]` (file written 0600;
-default name `export-<chat>-<date>.json`).
+`export --chat X --format legacy [--out file.json] [--max N]` (file
+written 0600; default name `export-<chat>-<date>.json`).
+
+## `GET /export-chat?chat=<name>&format=both&out=<dir>`
+
+Export one chat in the official Telegram Desktop format: `result.json`
+(a single Chat object with the official message schema) and/or
+`messages.html` (paginated, 1000 messages per file), with media in the
+official subfolders (`photos/`, `video_files/`, `round_video_messages/`,
+`animations/`, `stickers/`, `voice_messages/`, `files/`, `contacts/`).
+Media files use the official names (`photo_1@DD-MM-YYYY_hh-mm-ss.jpg`,
+`video_1@...mp4`, `audio_1@...ogg`, `sticker.webp`, `AnimatedSticker.tgs`)
+and thumbnails (`photo_1@..._thumb.jpg`, `video_1@...mp4_thumb.jpg`).
+A file skipped by the media-type filter or the size limit is replaced
+by the official warning string in `result.json` (and in the HTML).
+A public group/channel export contains only your own messages, like
+the Desktop export. The HTML uses the official DOM structure (joined
+messages, date dividers, nested forwarded blocks, reply links).
+
+Query parameters:
+
+- `format`: `json`, `html` or `both` (default `both`)
+- `out`: output directory (default `export-<chat>-<date>`)
+- `from`, `to`: date range, `YYYY-MM-DD` or RFC3339
+- `media`: comma-separated types to include —
+  `photos,videos,voice,round,stickers,gifs,files` (default: all)
+- `no_media=true`: skip all media
+- `size_limit_mb`: max MB per file (0 = unlimited)
+- `max`: max messages (0 = all)
+
+```json
+{
+  "ok": true,
+  "chat": "J4MASB",
+  "chat_type": "personal_chat",
+  "format": "both",
+  "message_count": 42,
+  "media_files": 2,
+  "media_skipped": 0,
+  "dir": "export-J4MASB-20261207-123456",
+  "result_json": "export-J4MASB-20261207-123456/result.json",
+  "messages_html": "export-J4MASB-20261207-123456/messages.html"
+}
+```
+
+The CLI equivalent: `export --chat X [--out dir] [--format json|html|both] [--from DATE] [--to DATE] [--media LIST] [--no-media] [--size-limit MB] [--max N]`.
+
+## `GET /download?chat=<name>&message_id=<N>&out=<dir>`
+
+Download a photo message into a directory on the daemon host and
+return where it landed. The largest size of the photo is downloaded
+(Telegram serves photos as sized thumbnails; the largest size is the
+full rendition for screenshots and phone photos). A fresh file
+reference is fetched with the message, and an expired reference is
+refreshed by re-fetching the message. The file is written 0600 as
+`msg-<id>.<ext>` (`out` defaults to `.`).
+
+```json
+{
+  "ok": true,
+  "chat": "8629398713",
+  "message_id": 40,
+  "path": "/tmp/msg-40.jpg",
+  "width": 697,
+  "height": 405,
+  "bytes": 33491,
+  "size_type": "x"
+}
+```
+
+The CLI equivalent: `download --chat X --message-id N [--out dir]`.
 
 ## `POST /send`
 
