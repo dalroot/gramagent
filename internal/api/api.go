@@ -47,6 +47,7 @@ func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, aut
 	mux.HandleFunc("/chats", s.handleChats)
 	mux.HandleFunc("/read", s.handleRead)
 	mux.HandleFunc("/export", s.handleExport)
+	mux.HandleFunc("/download", s.handleDownload)
 	mux.HandleFunc("/send", s.handleSend)
 	mux.HandleFunc("/send-photo", s.handleSendPhoto)
 	mux.HandleFunc("/send-video", s.handleSendVideo)
@@ -236,6 +237,35 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit("export", chat, "ok", strconv.Itoa(len(msgs)))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "chat": chat, "count": len(msgs), "messages": msgs})
+}
+
+// handleDownload downloads a photo message into a directory on the
+// daemon host and returns where it landed.
+// Query: ?chat=X&message_id=N&out=dir (out defaults to ".").
+func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use GET")
+		return
+	}
+	chat := strings.TrimSpace(r.URL.Query().Get("chat"))
+	messageID := queryInt(r, "message_id", 0)
+	if chat == "" || messageID <= 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "missing ?chat= or ?message_id=")
+		return
+	}
+	out := strings.TrimSpace(r.URL.Query().Get("out"))
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	if !s.checkAllowed(ctx, w, chat) {
+		return
+	}
+	res, err := s.client.DownloadPhoto(ctx, chat, messageID, out)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	s.audit("download", chat, "ok", res.Path)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "chat": chat, "message_id": res.MessageID, "path": res.Path, "width": res.Width, "height": res.Height, "bytes": res.Bytes, "size_type": res.SizeType})
 }
 
 func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {

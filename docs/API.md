@@ -130,6 +130,31 @@ The CLI equivalent writes the same history to a file:
 `export --chat X [--out file.json] [--max N]` (file written 0600;
 default name `export-<chat>-<date>.json`).
 
+## `GET /download?chat=<name>&message_id=<N>&out=<dir>`
+
+Download a photo message into a directory on the daemon host and
+return where it landed. The largest size of the photo is downloaded
+(Telegram serves photos as sized thumbnails; the largest size is the
+full rendition for screenshots and phone photos). A fresh file
+reference is fetched with the message, and an expired reference is
+refreshed by re-fetching the message. The file is written 0600 as
+`msg-<id>.<ext>` (`out` defaults to `.`).
+
+```json
+{
+  "ok": true,
+  "chat": "8629398713",
+  "message_id": 40,
+  "path": "/tmp/msg-40.jpg",
+  "width": 697,
+  "height": 405,
+  "bytes": 33491,
+  "size_type": "x"
+}
+```
+
+The CLI equivalent: `download --chat X --message-id N [--out dir]`.
+
 ## `POST /send`
 
 Send a text message. Body:

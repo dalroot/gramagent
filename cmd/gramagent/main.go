@@ -89,6 +89,8 @@ func main() {
 		err = cmdRead(args)
 	case "export":
 		err = cmdExport(args)
+	case "download":
+		err = cmdDownload(args)
 	case "send":
 		err = cmdSend(args)
 	case "send-photo":
@@ -154,6 +156,8 @@ Commands:
                        read messages from a chat (JSON)
   export --chat X [--out file.json] [--max N]
                        export a chat's full history to a JSON file
+  download --chat X --message-id N [--out dir]
+                       download a photo message to a file (JSON)
   send --chat X --text "..."
                        send a text message (JSON)
   send-photo --chat X --file /path/img.jpg [--caption "..."]
@@ -491,6 +495,43 @@ func cmdExport(args []string) error {
 		return err
 	}
 	printJSON(map[string]any{"ok": true, "chat": *chat, "count": len(msgs), "file": *out})
+	return nil
+}
+
+// cmdDownload downloads a photo message. Usage:
+// download --chat X --message-id N [--out dir]
+func cmdDownload(args []string) error {
+	fs := flag.NewFlagSet("download", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat username, phone, t.me link or numeric chat ID")
+	messageID := fs.Int("message-id", 0, "message ID of the photo to download")
+	out := fs.String("out", ".", "output directory (created if needed)")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*chat) == "" || *messageID <= 0 {
+		return fmt.Errorf("download: --chat and --message-id are required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		return err
+	}
+	res, err := c.DownloadPhoto(ctx, *chat, *messageID, *out)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "download", *chat, "ok", res.Path)
+	printJSON(map[string]any{"ok": true, "chat": *chat, "message_id": res.MessageID, "path": res.Path, "width": res.Width, "height": res.Height, "bytes": res.Bytes, "size_type": res.SizeType})
 	return nil
 }
 

@@ -125,6 +125,7 @@ non-zero (except `status`, which always exits 0).
 | `chats [--limit N]` | Recent dialogs, newest first |
 | `read --chat X [--limit N] [--offset-id ID]` | Messages from a chat — and marks them as read (page backwards with `--offset-id`) |
 | `export --chat X [--out file.json] [--max N]` | Export a chat's full history to a JSON file, oldest first |
+| `download --chat X --message-id N [--out dir]` | Download a photo message to a file (`msg-<id>.jpg`, largest size) |
 | `send --chat X --text "..." [--reply-to N]` | Send a text message (optionally as a threaded reply) |
 | `send-photo --chat X --file /path/img.jpg [--caption "..."]` | Send a photo |
 | `send-video --chat X --file /path/video.mp4 [--caption "..."]` | Send a video (duration/resolution read from the MP4 header) |
@@ -163,6 +164,7 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `GET /chats?limit=20` | Recent dialogs |
 | `GET /read?chat=X&limit=20&offset_id=0` | Messages from a chat (marks them as read); `offset_id` pages backwards (0 = newest) |
 | `GET /export?chat=X&max=0` | A chat's full history as one JSON payload, oldest first (`max` 0 = all) |
+| `GET /download?chat=X&message_id=N&out=dir` | Download a photo message to a file on the daemon host (largest size) |
 | `POST /send` | Send a text message (optional `reply_to` for threaded replies) |
 | `POST /send-photo` | Send a photo from a local file |
 | `POST /send-video` | Send a video from a local file |
