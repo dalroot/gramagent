@@ -47,6 +47,7 @@ func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, aut
 	mux.HandleFunc("/chats", s.handleChats)
 	mux.HandleFunc("/read", s.handleRead)
 	mux.HandleFunc("/export", s.handleExport)
+	mux.HandleFunc("/export-chat", s.handleExportChat)
 	mux.HandleFunc("/download", s.handleDownload)
 	mux.HandleFunc("/send", s.handleSend)
 	mux.HandleFunc("/send-photo", s.handleSendPhoto)
@@ -237,6 +238,119 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit("export", chat, "ok", strconv.Itoa(len(msgs)))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "chat": chat, "count": len(msgs), "messages": msgs})
+}
+
+// handleExportChat exports a chat in the official Telegram Desktop
+// format (result.json and/or messages.html with media) into a
+// directory on the daemon host and returns where it landed.
+// Query: ?chat=X&format=json|html|both&out=dir&from=YYYY-MM-DD&to=YYYY-MM-DD
+// &media=photos,videos,...&no_media=true&size_limit_mb=N&max=N
+// (format defaults to both; out defaults to export-<chat>-<date>).
+func (s *Server) handleExportChat(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use GET")
+		return
+	}
+	chat := strings.TrimSpace(r.URL.Query().Get("chat"))
+	if chat == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "missing ?chat=")
+		return
+	}
+	format := strings.TrimSpace(r.URL.Query().Get("format"))
+	if format == "" {
+		format = "both"
+	}
+	switch format {
+	case "json", "html", "both":
+	default:
+		writeError(w, http.StatusBadRequest, "bad_request", "unknown format (want json, html or both)")
+		return
+	}
+	from, err := parseQueryDate(r.URL.Query().Get("from"), true)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "bad from date: "+err.Error())
+		return
+	}
+	to, err := parseQueryDate(r.URL.Query().Get("to"), false)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "bad to date: "+err.Error())
+		return
+	}
+	var mediaMap map[string]bool
+	switch {
+	case r.URL.Query().Get("no_media") == "true":
+		mediaMap = map[string]bool{}
+	case strings.TrimSpace(r.URL.Query().Get("media")) != "":
+		mediaMap = map[string]bool{}
+		for _, name := range strings.Split(r.URL.Query().Get("media"), ",") {
+			name = strings.TrimSpace(name)
+			switch name {
+			case "photos", "videos", "voice", "round", "stickers", "gifs", "files":
+				mediaMap[name] = true
+			default:
+				writeError(w, http.StatusBadRequest, "bad_request", "unknown media type "+name)
+				return
+			}
+		}
+	}
+	out := strings.TrimSpace(r.URL.Query().Get("out"))
+	if out == "" {
+		out = "export-" + sanitizeDirName(chat) + "-" + time.Now().Format("20060102-150405")
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
+	defer cancel()
+	if !s.checkAllowed(ctx, w, chat) {
+		return
+	}
+	rep, err := s.client.ExportChatOfficial(ctx, chat, client.ExportOptions{
+		Format:    client.ExportFormat(format),
+		From:      from,
+		To:        to,
+		Media:     mediaMap,
+		SizeLimit: int64(queryInt(r, "size_limit_mb", 0)) * 1024 * 1024,
+		Max:       queryInt(r, "max", 0),
+		OutDir:    out,
+	})
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	s.audit("export-chat", chat, "ok", rep.Dir)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "chat": rep.ChatName, "chat_type": rep.ChatType,
+		"format": format, "message_count": rep.MessageCount,
+		"media_files": rep.MediaFiles, "media_skipped": rep.MediaSkipped,
+		"dir": rep.Dir, "result_json": rep.ResultJSON, "messages_html": rep.MessagesHTML,
+	})
+}
+
+// sanitizeDirName strips a chat name down to filename-safe runes.
+func sanitizeDirName(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "chat"
+	}
+	return b.String()
+}
+
+// parseQueryDate parses a YYYY-MM-DD or RFC3339 query date. A bare
+// date means the start of the day (from) or the end of the day (to).
+func parseQueryDate(s string, isFrom bool) (time.Time, error) {
+	if strings.TrimSpace(s) == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse("2006-01-02", s); err == nil {
+		if isFrom {
+			return t, nil
+		}
+		return t.Add(24*time.Hour - time.Second), nil
+	}
+	return time.Parse(time.RFC3339, s)
 }
 
 // handleDownload downloads a photo message into a directory on the

@@ -9,7 +9,7 @@ API made for agents instead of humans.
 - Real-time new-message events (push, not polling)
 - Reads, sends and photos; reading a chat marks it as read, like a human opening it
 - History paging (`read --offset-id N`, API `GET /read?offset_id=N`) — one call returns at most the latest 100 messages, so the full history is reached page by page
-- JSON export of a chat's full history, oldest first (`export --chat X [--out file.json]`, API `GET /export?chat=X&max=N`)
+- Official Telegram Desktop chat export (`export --chat X`, API `GET /export-chat`): `result.json` + `messages.html` with media, matching the Desktop layout and schema; the old JSON-array export is still available as `--format legacy` / `GET /export`
 - Auto-read: every new incoming message is marked as read on arrival (toggle: `auto-read on|off`, API `GET/POST /auto-read`)
 - Full account settings — profile, privacy, notifications, sessions, blocked users (read + write)
 - Proxy support like Telegram Desktop: SOCKS5, HTTP, MTProto, plus `t.me/proxy` / `t.me/socks` link import
@@ -124,7 +124,7 @@ non-zero (except `status`, which always exits 0).
 | `whoami` | The logged-in account |
 | `chats [--limit N]` | Recent dialogs, newest first |
 | `read --chat X [--limit N] [--offset-id ID]` | Messages from a chat — and marks them as read (page backwards with `--offset-id`) |
-| `export --chat X [--out file.json] [--max N]` | Export a chat's full history to a JSON file, oldest first |
+| `export --chat X [--out dir] [--format json\|html\|both\|legacy] [--from DATE] [--to DATE] [--media LIST] [--no-media] [--size-limit MB] [--max N]` | Export a chat in the official Telegram Desktop format (`result.json` + `messages.html` + media); `--format legacy` writes the old JSON array |
 | `download --chat X --message-id N [--out dir]` | Download a photo message to a file (`msg-<id>.jpg`, largest size) |
 | `send --chat X --text "..." [--reply-to N]` | Send a text message (optionally as a threaded reply) |
 | `send-photo --chat X --file /path/img.jpg [--caption "..."]` | Send a photo |
@@ -163,7 +163,8 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `GET /whoami` | The logged-in account |
 | `GET /chats?limit=20` | Recent dialogs |
 | `GET /read?chat=X&limit=20&offset_id=0` | Messages from a chat (marks them as read); `offset_id` pages backwards (0 = newest) |
-| `GET /export?chat=X&max=0` | A chat's full history as one JSON payload, oldest first (`max` 0 = all) |
+| `GET /export?chat=X&max=0` | A chat's full history as one JSON payload, oldest first (`max` 0 = all) — the legacy array format |
+| `GET /export-chat?chat=X&format=both&out=dir&from=DATE&to=DATE&media=LIST&size_limit_mb=N&max=0` | Export a chat in the official Telegram Desktop format (`result.json` + `messages.html` + media) into a directory on the daemon host |
 | `GET /download?chat=X&message_id=N&out=dir` | Download a photo message to a file on the daemon host (largest size) |
 | `POST /send` | Send a text message (optional `reply_to` for threaded replies) |
 | `POST /send-photo` | Send a photo from a local file |

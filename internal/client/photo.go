@@ -63,22 +63,9 @@ func (c *Client) DownloadPhoto(ctx context.Context, peer string, messageID int, 
 		ThumbSize:     sizeType,
 	}
 	tmpPath := filepath.Join(outDir, fmt.Sprintf("msg-%d.tmp", messageID))
-	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	typ, err := c.downloadFileLocation(ctx, loc, fileref.Message(c.api, inputPeer, messageID, loc), tmpPath)
 	if err != nil {
 		return DownloadResult{}, err
-	}
-	dl := downloader.NewDownloader().WithPartSize(1 << 20)
-	typ, err := dl.Download(c.api, loc).
-		WithRefresh(fileref.Message(c.api, inputPeer, messageID, loc)).
-		Stream(ctx, f)
-	closeErr := f.Close()
-	if err != nil {
-		_ = os.Remove(tmpPath)
-		return DownloadResult{}, err
-	}
-	if closeErr != nil {
-		_ = os.Remove(tmpPath)
-		return DownloadResult{}, closeErr
 	}
 	finalPath := filepath.Join(outDir, fmt.Sprintf("msg-%d.%s", messageID, photoExt(typ)))
 	if err := os.Rename(tmpPath, finalPath); err != nil {
@@ -97,6 +84,33 @@ func (c *Client) DownloadPhoto(ctx context.Context, peer string, messageID int, 
 		Bytes:     info.Size(),
 		SizeType:  sizeType,
 	}, nil
+}
+
+// downloadFileLocation downloads a file location to outPath (0600),
+// refreshing an expired file reference via refresh (nil means no
+// refresh). It returns the storage file type Telegram reported.
+// A failed download removes the partial file.
+func (c *Client) downloadFileLocation(ctx context.Context, loc tg.InputFileLocationClass, refresh downloader.RefreshFunc, outPath string) (tg.StorageFileTypeClass, error) {
+	f, err := os.OpenFile(outPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	dl := downloader.NewDownloader().WithPartSize(1 << 20)
+	b := dl.Download(c.api, loc)
+	if refresh != nil {
+		b = b.WithRefresh(refresh)
+	}
+	typ, err := b.Stream(ctx, f)
+	closeErr := f.Close()
+	if err != nil {
+		_ = os.Remove(outPath)
+		return nil, err
+	}
+	if closeErr != nil {
+		_ = os.Remove(outPath)
+		return nil, closeErr
+	}
+	return typ, nil
 }
 
 // fetchMessageByID fetches one message by ID from a peer. Channels use

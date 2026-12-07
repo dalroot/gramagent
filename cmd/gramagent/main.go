@@ -154,8 +154,12 @@ Commands:
   chats [--limit N]    list recent dialogs (JSON)
   read --chat X [--limit N] [--offset-id ID]
                        read messages from a chat (JSON)
-  export --chat X [--out file.json] [--max N]
-                       export a chat's full history to a JSON file
+  export --chat X [--out dir] [--format json|html|both|legacy]
+                       [--from DATE] [--to DATE] [--media LIST]
+                       [--no-media] [--size-limit MB] [--max N]
+                       export a chat in the official Telegram Desktop
+                       format (result.json + messages.html + media);
+                       --format legacy writes the old JSON array
   download --chat X --message-id N [--out dir]
                        download a photo message to a file (JSON)
   send --chat X --text "..."
@@ -451,12 +455,24 @@ func cmdRead(args []string) error {
 	return nil
 }
 
-// cmdExport exports a chat's full history to a JSON file (oldest first).
-// Usage: export --chat X [--out file.json] [--max N]
+// cmdExport exports a chat in the official Telegram Desktop format
+// (result.json and/or messages.html with media files), or --format
+// legacy for the old GramAgent JSON array.
+// Usage: export --chat X [--out dir] [--format json|html|both|legacy]
+//
+//	[--from YYYY-MM-DD] [--to YYYY-MM-DD]
+//	[--media photos,videos,voice,round,stickers,gifs,files]
+//	[--no-media] [--size-limit MB] [--max N]
 func cmdExport(args []string) error {
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
 	chat := fs.String("chat", "", "chat username, phone, t.me link or numeric chat ID")
-	out := fs.String("out", "", "output JSON file (default: export-<chat>-<date>.json)")
+	out := fs.String("out", "", "output directory (official) or JSON file (legacy)")
+	format := fs.String("format", "both", "json, html, both or legacy")
+	from := fs.String("from", "", "export messages from this date (YYYY-MM-DD or RFC3339)")
+	to := fs.String("to", "", "export messages up to this date (YYYY-MM-DD or RFC3339)")
+	media := fs.String("media", "", "comma-separated media types to include (default: all)")
+	noMedia := fs.Bool("no-media", false, "skip all media")
+	sizeLimit := fs.Int64("size-limit", 0, "max MB per file (0 = unlimited)")
 	max := fs.Int("max", 0, "max messages (0 = all)")
 	fs.SetOutput(os.Stderr)
 	if err := fs.Parse(args); err != nil {
@@ -465,11 +481,16 @@ func cmdExport(args []string) error {
 	if strings.TrimSpace(*chat) == "" {
 		return fmt.Errorf("export: --chat is required")
 	}
+	switch *format {
+	case "json", "html", "both", "legacy":
+	default:
+		return fmt.Errorf("export: unknown --format %q (want json, html, both or legacy)", *format)
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	c, err := openClient(ctx, cfg)
 	if err != nil {
@@ -479,22 +500,93 @@ func cmdExport(args []string) error {
 	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
 		return err
 	}
-	msgs, err := c.ExportHistory(ctx, *chat, *max)
+	if *format == "legacy" {
+		return cmdExportLegacy(ctx, c, cfg, *chat, *out, *max)
+	}
+	fromT, err := parseExportDate(*from, true)
+	if err != nil {
+		return fmt.Errorf("export: --from: %w", err)
+	}
+	toT, err := parseExportDate(*to, false)
+	if err != nil {
+		return fmt.Errorf("export: --to: %w", err)
+	}
+	var mediaMap map[string]bool
+	switch {
+	case *noMedia:
+		mediaMap = map[string]bool{}
+	case strings.TrimSpace(*media) != "":
+		mediaMap = map[string]bool{}
+		for _, name := range strings.Split(*media, ",") {
+			name = strings.TrimSpace(name)
+			switch name {
+			case "photos", "videos", "voice", "round", "stickers", "gifs", "files":
+				mediaMap[name] = true
+			default:
+				return fmt.Errorf("export: unknown media type %q", name)
+			}
+		}
+	}
+	outDir := strings.TrimSpace(*out)
+	if outDir == "" {
+		outDir = fmt.Sprintf("export-%s-%s", sanitizeFilename(*chat), time.Now().Format("20060102-150405"))
+	}
+	rep, err := c.ExportChatOfficial(ctx, *chat, client.ExportOptions{
+		Format:    client.ExportFormat(*format),
+		From:      fromT,
+		To:        toT,
+		Media:     mediaMap,
+		SizeLimit: *sizeLimit * 1024 * 1024,
+		Max:       *max,
+		OutDir:    outDir,
+	})
 	if err != nil {
 		return err
 	}
-	auditCLI(cfg, "export", *chat, "ok", strconv.Itoa(len(msgs)))
-	if strings.TrimSpace(*out) == "" {
-		*out = fmt.Sprintf("export-%s-%s.json", sanitizeFilename(*chat), time.Now().Format("20060102-150405"))
+	auditCLI(cfg, "export", *chat, "ok", strconv.Itoa(rep.MessageCount))
+	printJSON(map[string]any{
+		"ok": true, "chat": rep.ChatName, "chat_type": rep.ChatType,
+		"format": *format, "message_count": rep.MessageCount,
+		"media_files": rep.MediaFiles, "media_skipped": rep.MediaSkipped,
+		"dir": rep.Dir, "result_json": rep.ResultJSON, "messages_html": rep.MessagesHTML,
+	})
+	return nil
+}
+
+// parseExportDate parses a YYYY-MM-DD or RFC3339 date. A bare date
+// means the start of the day (from) or the end of the day (to).
+func parseExportDate(s string, isFrom bool) (time.Time, error) {
+	if strings.TrimSpace(s) == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse("2006-01-02", s); err == nil {
+		if isFrom {
+			return t, nil
+		}
+		return t.Add(24*time.Hour - time.Second), nil
+	}
+	return time.Parse(time.RFC3339, s)
+}
+
+// cmdExportLegacy is the old GramAgent export: one JSON file holding
+// an array of simplified message records (oldest first).
+func cmdExportLegacy(ctx context.Context, c *client.Client, cfg config.Config, chat, out string, max int) error {
+	msgs, err := c.ExportHistory(ctx, chat, max)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "export", chat, "ok", strconv.Itoa(len(msgs)))
+	if strings.TrimSpace(out) == "" {
+		out = fmt.Sprintf("export-%s-%s.json", sanitizeFilename(chat), time.Now().Format("20060102-150405"))
 	}
 	data, err := json.MarshalIndent(msgs, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(*out, data, 0o600); err != nil {
+	if err := os.WriteFile(out, data, 0o600); err != nil {
 		return err
 	}
-	printJSON(map[string]any{"ok": true, "chat": *chat, "count": len(msgs), "file": *out})
+	printJSON(map[string]any{"ok": true, "chat": chat, "format": "legacy", "count": len(msgs), "file": out})
 	return nil
 }
 
