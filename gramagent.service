@@ -1,0 +1,21 @@
+[Unit]
+Description=GramAgent — unofficial Telegram client for AI agents
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Go toolchain installed under ~/.local/go; add it to PATH.
+Environment=PATH=%h/.local/go/bin:/usr/local/bin:/usr/bin:/bin
+Environment=GOTMPDIR=%h/.cache/go-tmp
+# Telegram API credentials. Fill these in, or put them in
+# ~/.config/gramagent/.env instead. Never commit this file with values.
+# Environment=GRAMAGENT_APP_ID=
+# Environment=GRAMAGENT_APP_HASH=
+ExecStart=%h/workspace/gramagent/gramagent daemon
+Restart=always
+RestartSec=10
+# Keep the session and token out of logs; the daemon never prints them.
+
+[Install]
+WantedBy=default.target
