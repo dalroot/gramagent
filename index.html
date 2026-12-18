@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentGram — The Telegram client for AI agents</title>
+<meta name="description" content="AgentGram is an unofficial, open-source Telegram client built for AI agents: a real user account over MTProto with a local HTTP API and CLI.">
+<link rel="icon" href="assets/favicon.png">
+<style>
+:root{--navy:#071120;--navy2:#0b1b30;--card:#0e2038;--cyan:#00d1ff;--cyan2:#2aabee;--text:#eaf4ff;--muted:#94b4cd;--line:#1d3552}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:radial-gradient(1000px 600px at 80% -10%,#0d2c4d 0,var(--navy) 55%);color:var(--text);font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+nav{display:flex;align-items:center;gap:14px;padding:18px 0}
+nav img{width:44px;height:44px;border-radius:50%}
+nav .brand{font-weight:800;font-size:22px;color:var(--text)}
+nav .sp{flex:1}
+nav a.nl{color:var(--muted);margin-left:18px;font-size:15px}
+.btn{display:inline-block;background:var(--cyan);color:#03263a;font-weight:700;padding:12px 22px;border-radius:999px;border:0;cursor:pointer;font-size:16px}
+.btn.ghost{background:transparent;color:var(--cyan);border:1px solid var(--cyan)}
+.hero{text-align:center;padding:56px 0 30px}
+.hero img.logo{width:150px;height:150px;border-radius:50%;box-shadow:0 0 60px rgba(0,209,255,.35)}
+.hero h1{font-size:54px;margin:18px 0 6px}
+.hero .tag{font-size:22px;color:#cfe9f7;margin:0 0 8px}
+.hero .sub{color:var(--muted);max-width:640px;margin:0 auto 22px;line-height:1.6}
+.badges{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:14px 0 26px}
+.badge{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;color:var(--muted)}
+.badge b{color:var(--cyan)}
+.install{max-width:760px;margin:26px auto;background:#0a1830;border:1px solid var(--line);border-radius:14px;overflow:hidden;text-align:left}
+.tabs{display:flex;background:#0d213f}
+.tabs button{flex:1;background:none;border:0;color:var(--muted);padding:12px;font-size:15px;cursor:pointer;border-bottom:2px solid transparent}
+.tabs button.on{color:var(--text);border-bottom-color:var(--cyan)}
+.cmd{display:flex;align-items:center;gap:10px;padding:16px}
+.cmd code{flex:1;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;color:#bfeaff;white-space:pre-wrap;word-break:break-all}
+.copy{background:var(--cyan);color:#03263a;border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer}
+.note{padding:0 16px 14px;color:var(--muted);font-size:13px}
+.agents{max-width:760px;margin:24px auto 0}
+.agents h3{margin:0 0 12px;font-size:17px;color:var(--text)}
+.chips{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.chip{display:inline-flex;align-items:center;gap:9px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:9px 16px 9px 11px;color:var(--text);font-size:15px;cursor:pointer}
+.chip img{width:22px;height:22px}
+.chip .mono{display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--cyan);color:#03263a;font-weight:800;font-size:11px;align-items:center;justify-content:center}
+.chip.on{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan),0 0 18px rgba(0,209,255,.25)}
+.agents p{color:var(--muted);font-size:14px;margin:12px 0 0}
+section{padding:44px 0 10px}
+h2{font-size:30px;margin:0 0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.card h3{margin:0 0 8px;font-size:18px;color:var(--cyan)}
+.card p{margin:0;color:var(--muted);line-height:1.55;font-size:15px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.step .n{display:inline-flex;width:34px;height:34px;border-radius:50%;background:var(--cyan);color:#03263a;font-weight:800;align-items:center;justify-content:center;margin-bottom:10px}
+pre{background:#0a1830;border:1px solid var(--line);border-radius:12px;padding:16px;overflow:auto;font-size:13.5px;line-height:1.55;color:#bfeaff}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden}
+td,th{border-bottom:1px solid var(--line);padding:12px 14px;text-align:left;font-size:15px}
+th{color:var(--cyan)}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-bottom:10px}
+summary{cursor:pointer;font-weight:700}
+details p{color:var(--muted);line-height:1.6}
+.marks{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+.marks img{width:110px;height:110px;border-radius:16px}
+footer{border-top:1px solid var(--line);margin-top:50px;padding:26px 0 40px;color:var(--muted);font-size:14px;line-height:1.7}
+@media(max-width:640px){.hero h1{font-size:38px}.hero .tag{font-size:18px}nav a.nl{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <img src="assets/logo.png" alt="AgentGram logo">
+  <span class="brand">AgentGram</span>
+  <span class="sp"></span>
+  <a class="nl" href="#install">Install</a>
+  <a class="nl" href="#features">Features</a>
+  <a class="nl" href="#downloads">Downloads</a>
+  <a class="nl" href="#faq">FAQ</a>
+  <a class="nl" href="https://github.com/dalroot/gramagent">GitHub</a>
+</nav>
+
+<div class="hero">
+  <img class="logo" src="assets/logo.png" alt="AgentGram">
+  <h1>AgentGram</h1>
+  <p class="tag">The Telegram client for AI agents</p>
+  <p class="sub">A real Telegram user account over MTProto, driven by your agent — a headless, always-on daemon with a local HTTP API and CLI. Built for agents, controlled by you.</p>
+  <div class="badges">
+    <span class="badge">version <b>0.1.0-dev</b></span>
+    <span class="badge">Go <b>1.27+</b></span>
+    <span class="badge">MTProto <b>Layer 236</b></span>
+    <span class="badge"><b>unofficial</b> third-party client</span>
+    <span class="badge">open source</span>
+  </div>
+  <a class="btn" href="#install">Install AgentGram</a>
+  <a class="btn ghost" href="https://github.com/dalroot/gramagent">View on GitHub</a>
+
+  <div class="agents">
+    <h3>Bring your agent</h3>
+    <div class="chips">
+      <button class="chip" onclick="agent(this,'Claude')"><img src="assets/agents/claude.svg" alt="">Claude</button>
+      <button class="chip" onclick="agent(this,'Codex')"><span class="mono">Cx</span>Codex</button>
+      <button class="chip" onclick="agent(this,'Antigravity')"><span class="mono">Av</span>Antigravity</button>
+      <button class="chip" onclick="agent(this,'Gemini')"><img src="assets/agents/googlegemini.svg" alt="">Gemini</button>
+      <button class="chip" onclick="agent(this,'Grok')"><span class="mono">Gk</span>Grok</button>
+      <button class="chip" onclick="agent(this,'Perplexity')"><img src="assets/agents/perplexity.svg" alt="">Perplexity</button>
+      <button class="chip" onclick="agent(this,'Copilot')"><img src="assets/agents/githubcopilot.svg" alt="">Copilot</button>
+      <button class="chip" onclick="agent(this,'Cursor')"><img src="assets/agents/cursor.svg" alt="">Cursor</button>
+      <button class="chip" onclick="agent(this,'Windsurf')"><img src="assets/agents/windsurf.svg" alt="">Windsurf</button>
+      <button class="chip" onclick="agent(this,'Muse')"><span class="mono">M</span>Muse</button>
+    </div>
+    <p>Pick your agent — the install box below turns into a ready-to-paste setup prompt for it. Any agent that can run a shell or call a local HTTP API works.</p>
+  </div>
+
+  <div class="install" id="install">
+    <div class="tabs">
+      <button class="on" onclick="tab(this,'linux')">Linux</button>
+      <button onclick="tab(this,'macos')">macOS</button>
+      <button onclick="tab(this,'windows')">Windows</button>
+      <button onclick="tab(this,'agent')">For agents</button>
+    </div>
+    <div class="cmd"><code id="cmd">git clone https://github.com/dalroot/gramagent
+cd gramagent
+go build -o gramagent ./cmd/gramagent
+./gramagent login --qr</code><button class="copy" onclick="copyCmd(this)">Copy</button></div>
+    <p class="note" id="cmdnote">Dev build: install is clone + Go build today. One-command install with prebuilt binaries lands with the first release.</p>
+  </div>
+</div>
+
+<section id="features">
+  <h2>Why AgentGram</h2>
+  <div class="grid">
+    <div class="card"><h3>A real account, not a bot</h3><p>Acts as a genuine Telegram user over MTProto — like Telegram Desktop, with no UI and an API made for agents instead of humans.</p></div>
+    <div class="card"><h3>Always on</h3><p>One persistent connection with real-time push events. No login on every call, no polling loops.</p></div>
+    <div class="card"><h3>Complete reads</h3><p>Sender, media, entities, forwards, reactions, polls and service actions — full history, page by page.</p></div>
+    <div class="card"><h3>Telegram Business</h3><p>The complete account-owner surface: hours, location, quick replies, greeting/away automations, chat links and connected-bot automation.</p></div>
+    <div class="card"><h3>Safe by design</h3><p>Built-in rate limiting respects Telegram's flood rules; actions run on your own account, with your consent.</p></div>
+    <div class="card"><h3>Local &amp; private</h3><p>HTTP API on 127.0.0.1 only, Bearer-token authenticated. Your session never leaves your machine.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <div class="steps">
+    <div class="step"><span class="n">1</span><h3>Install</h3><p>Clone and build, or grab a release binary when the first release ships.</p></div>
+    <div class="step"><span class="n">2</span><h3>Log in once</h3><p>Phone code or QR from Telegram → Settings → Devices. The session persists.</p></div>
+    <div class="step"><span class="n">3</span><h3>Your agent drives</h3><p>Call the local API or CLI: read, send, search, settings, business automation.</p></div>
+  </div>
+  <pre>curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8089/chats
+curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:8089/send \
+  -d '{"chat":"@someone","text":"Hello from my agent"}'</pre>
+</section>
+
+<section id="downloads">
+  <h2>Versions &amp; downloads</h2>
+  <table>
+    <tr><th>Version</th><th>Channel</th><th>What you get</th><th></th></tr>
+    <tr><td><b>0.1.0-dev</b></td><td>Development</td><td>Source build (Go 1.27+), full feature set, live-tested</td><td><a href="https://github.com/dalroot/gramagent">GitHub →</a></td></tr>
+    <tr><td>0.1.0</td><td>First release</td><td>Prebuilt binaries for Linux, macOS, Windows + one-command install</td><td>Coming soon</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>One family, four marks</h2>
+  <div class="marks">
+    <img src="assets/logo.png" alt="Primary plane mark">
+    <img src="assets/ag-1-letters.png" alt="AG letters">
+    <img src="assets/ag-2-arc.png" alt="A in G arc">
+    <img src="assets/ag-3-lockup.png" alt="Plane + AG lockup">
+  </div>
+  <p style="color:var(--muted)">AG is to AgentGram what TG is to Telegram.</p>
+</section>
+
+<section id="faq">
+  <h2>FAQ</h2>
+  <details><summary>Is AgentGram official?</summary><p>No. AgentGram is an independent, unofficial third-party client built on the Telegram API, designed to comply with Telegram's API Terms. It is not affiliated with Telegram.</p></details>
+  <details><summary>Why not a bot?</summary><p>Bots cannot read your chats, act as your account, or use account-owner features like Telegram Business. AgentGram is a real client for a real account — yours.</p></details>
+  <details><summary>Is my account safe?</summary><p>AgentGram ships with flood-limit respect built in, acts only on your own account with your consent, and keeps its API on localhost. Use a dedicated number for agent work, as with any automation.</p></details>
+  <details><summary>What do I need to run it?</summary><p>Today: Go 1.27+ and a Telegram account. The first release will ship prebuilt binaries so no Go install is needed.</p></details>
+</section>
+
+<footer>
+  AgentGram is not affiliated with Telegram. Built on the Telegram API (MTProto) under its terms.<br>
+  <a href="https://github.com/dalroot/gramagent">github.com/dalroot/gramagent</a> · <a href="https://github.com/dalroot/gramagent/blob/master/docs/API.md">API reference</a> · <a href="https://github.com/dalroot/gramagent/blob/master/docs/business-capabilities.md">Business features</a>
+</footer>
+</div>
+<script>
+const cmds={
+ linux:{c:"git clone https://github.com/dalroot/gramagent\ncd gramagent\ngo build -o gramagent ./cmd/gramagent\n./gramagent login --qr",n:"Dev build: install is clone + Go build today. One-command install with prebuilt binaries lands with the first release."},
+ macos:{c:"git clone https://github.com/dalroot/gramagent\ncd gramagent\ngo build -o gramagent ./cmd/gramagent\n./gramagent login --qr",n:"macOS: same source build. Apple Silicon and Intel binaries arrive with the first release."},
+ windows:{c:"git clone https://github.com/dalroot/gramagent\ncd gramagent\ngo build -o gramagent.exe ./cmd/gramagent\ngramagent.exe login --qr",n:"Windows: build with Go 1.27+. A signed installer is planned for the first release."},
+ agent:{c:"Install AgentGram from https://github.com/dalroot/gramagent (Go 1.27+),\nrun `./gramagent login --qr`, ask the user to scan the QR in\nTelegram → Settings → Devices → Link Desktop Device,\nthen start the daemon and use the local API on 127.0.0.1:8089.",n:"Paste this into your agent (Muse, Antigravity, …) and it will set AgentGram up for you."}
+};
+function tab(btn,key){document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');document.getElementById('cmd').textContent=cmds[key].c;document.getElementById('cmdnote').textContent=cmds[key].n;}
+function agent(chip,name){document.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));chip.classList.add('on');
+document.getElementById('cmd').textContent="You are "+name+". Install AgentGram, the Telegram client for AI agents:\n1) git clone https://github.com/dalroot/gramagent && cd gramagent\n2) go build -o gramagent ./cmd/gramagent   (needs Go 1.27+)\n3) run ./gramagent login --qr and ask me to scan the QR in\n   Telegram -> Settings -> Devices -> Link Desktop Device\n4) start the daemon, then use the local API on http://127.0.0.1:8089\n   with the Bearer token from tdata/.env to read and send messages.";
+document.getElementById('cmdnote').textContent="Paste this prompt into "+name+" and it will set AgentGram up for you. Works the same for every agent above.";
+document.getElementById('install').scrollIntoView({behavior:'smooth',block:'center'});}
+function copyCmd(btn){navigator.clipboard.writeText(document.getElementById('cmd').textContent).then(()=>{btn.textContent='Copied';setTimeout(()=>btn.textContent='Copy',1600);});}
+</script>
+</body>
+</html>
