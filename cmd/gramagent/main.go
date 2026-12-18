@@ -17,6 +17,7 @@
 //	export    export a chat's full history to a JSON file
 //	send      send a text message
 //	send-photo send a photo
+//	click     press an inline callback button on a bot message
 //	join      join a private channel/group via invite link
 //	allowlist chat allowlist (show, add, remove)
 //	proxy     user proxy setting (SOCKS5, HTTP, MTProto)
@@ -97,8 +98,24 @@ func main() {
 		err = cmdSendPhoto(args)
 	case "send-video":
 		err = cmdSendVideo(args)
+	case "send-voice":
+		err = cmdSendVoice(args)
+	case "click":
+		err = cmdClick(args)
 	case "join":
 		err = cmdJoin(args)
+	case "join-public":
+		err = cmdJoinPublic(args)
+	case "create-channel":
+		err = cmdCreateChannel(args)
+	case "promote":
+		err = cmdPromote(args)
+	case "admins":
+		err = cmdAdmins(args)
+	case "demote":
+		err = cmdDemote(args)
+	case "restrict-admin":
+		err = cmdRestrictAdmin(args)
 	case "allowlist":
 		err = cmdAllowlist(args)
 	case "proxy":
@@ -125,6 +142,68 @@ func main() {
 		err = cmdSettingsPhoto(args)
 	case "settings-photo-delete":
 		err = cmdSettingsPhotoDelete(args)
+	case "business":
+		err = cmdBusiness(args)
+	case "business-timezones":
+		err = cmdBusinessTimezones(args)
+	case "business-hours":
+		err = cmdBusinessHours(args)
+	case "business-location":
+		err = cmdBusinessLocation(args)
+	case "business-greeting":
+		err = cmdBusinessGreeting(args)
+	case "business-away":
+		err = cmdBusinessAway(args)
+	case "business-intro":
+		err = cmdBusinessIntro(args)
+	case "business-links":
+		err = cmdBusinessLinks(args)
+	case "business-link-create":
+		err = cmdBusinessLinkCreate(args)
+	case "business-link-edit":
+		err = cmdBusinessLinkEdit(args)
+	case "business-link-delete":
+		err = cmdBusinessLinkDelete(args)
+	case "business-link-resolve":
+		err = cmdBusinessLinkResolve(args)
+	case "business-bots":
+		err = cmdBusinessBots(args)
+	case "business-bot-connect":
+		err = cmdBusinessBotConnect(args)
+	case "business-bot-disconnect":
+		err = cmdBusinessBotDisconnect(args)
+	case "business-bot-pause":
+		err = cmdBusinessBotPause(args)
+	case "business-bot-disable-peer":
+		err = cmdBusinessBotDisablePeer(args)
+	case "business-bot-confirm":
+		err = cmdBusinessBotConfirm(args)
+	case "business-ads":
+		err = cmdBusinessAds(args)
+	case "business-folder-tags":
+		err = cmdBusinessFolderTags(args)
+	case "business-emoji-status":
+		err = cmdBusinessEmojiStatus(args)
+	case "quick-replies":
+		err = cmdQuickReplies(args)
+	case "quick-reply-messages":
+		err = cmdQuickReplyMessages(args)
+	case "quick-reply-add":
+		err = cmdQuickReplyAdd(args)
+	case "quick-reply-send":
+		err = cmdQuickReplySend(args)
+	case "quick-reply-edit":
+		err = cmdQuickReplyEdit(args)
+	case "quick-reply-delete-messages":
+		err = cmdQuickReplyDeleteMessages(args)
+	case "quick-reply-rename":
+		err = cmdQuickReplyRename(args)
+	case "quick-reply-reorder":
+		err = cmdQuickReplyReorder(args)
+	case "quick-reply-delete":
+		err = cmdQuickReplyDelete(args)
+	case "quick-reply-check":
+		err = cmdQuickReplyCheck(args)
 	case "events":
 		err = cmdEvents(args)
 	default:
@@ -168,6 +247,10 @@ Commands:
                        send a photo (JSON)
   send-video --chat X --file /path/video.mp4 [--caption "..."]
                        send a video (JSON)
+  send-voice --chat X --file /path/voice.ogg [--caption "..."]
+                       send a voice message (JSON)
+  click --chat X --message-id N (--data-base64 B | --data-text T)
+                       press an inline callback button on a bot message (JSON)
   join <t.me/+HASH or HASH>
                        join a private channel/group via invite link (JSON)
   proxy show           show the user proxy setting (JSON, secrets masked)
@@ -201,6 +284,70 @@ Commands:
                        set the profile photo (JSON)
   settings-photo-delete
                        delete the current profile photo (JSON)
+  business             Telegram Business snapshot (JSON)
+  business-timezones   list timezones for opening hours (JSON)
+  business-hours --timezone ID --spec "mon 09:00-18:00,..." | --clear
+                       set or remove opening hours (JSON)
+  business-location --address X [--lat N --long N] | --clear
+                       set or remove the business location (JSON)
+  business-greeting --shortcut-id N [--no-activity-days N]
+                       [--existing-chats] [--new-chats] [--contacts]
+                       [--non-contacts] [--exclude-selected] [--users 1,2]
+                       | --clear
+                       greeting automation (JSON)
+  business-away --shortcut-id N --schedule always|outside_work_hours|custom
+                       [--start UNIX --end UNIX] [--offline-only]
+                       [recipient flags as above] | --clear
+                       away automation (JSON)
+  business-intro --title X --description Y
+                       [--sticker-id N --sticker-hash N] | --clear
+                       business introduction (JSON)
+  business-links       list business chat links (JSON)
+  business-link-create --message X [--title Y]
+                       create a business chat link (JSON)
+  business-link-edit --slug S --message X [--title Y]
+                       edit a business chat link (JSON)
+  business-link-delete --slug S
+                       delete a business chat link (JSON)
+  business-link-resolve --slug S
+                       open a business chat link (JSON)
+  business-bots        list connected business bots (JSON)
+  business-bot-connect --bot @bot [--rights reply,read_messages|all]
+                       [recipient flags] [--exclude-users 1,2]
+                       connect a business bot / update its settings (JSON)
+  business-bot-disconnect --bot @bot
+                       disconnect a business bot (JSON)
+  business-bot-pause --chat X [--resume]
+                       pause or resume bot handling for a chat (JSON)
+  business-bot-disable-peer --chat X
+                       disconnect a chat from business bots (JSON)
+  business-bot-confirm --bot @bot
+                       confirm a bot connection request (JSON)
+  business-ads --enabled true|false
+                       sponsored-messages toggle (JSON)
+  business-folder-tags --enabled true|false
+                       folder tags toggle (JSON)
+  business-emoji-status --document-id N | --clear
+                       custom emoji status (JSON)
+  quick-replies        list quick-reply shortcuts (JSON)
+  quick-reply-messages --shortcut-id N
+                       messages stored in a shortcut (JSON)
+  quick-reply-add (--shortcut NAME | --shortcut-id N) --text "..."
+                       add a text message to a shortcut (JSON)
+  quick-reply-send --chat X --shortcut-id N [--ids 1,2]
+                       send a shortcut to a chat (JSON)
+  quick-reply-edit --shortcut-id N --id N --text "..."
+                       edit a shortcut message (JSON)
+  quick-reply-delete-messages --shortcut-id N --ids 1,2
+                       delete shortcut messages (JSON)
+  quick-reply-rename --shortcut-id N --name X
+                       rename a shortcut (JSON)
+  quick-reply-reorder --order 1,2,3
+                       reorder shortcuts (JSON)
+  quick-reply-delete --shortcut-id N
+                       delete a shortcut (JSON)
+  quick-reply-check --name X
+                       check a shortcut name (JSON)
   events [--limit N]   show recent real-time events (JSON)
 
 Configuration (environment):
@@ -647,6 +794,8 @@ func cmdSend(args []string) error {
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
 	chat := fs.String("chat", "", "chat username, phone or t.me link")
 	text := fs.String("text", "", "message text")
+	textFile := fs.String("text-file", "", "read message text from this file instead of -text")
+	rich := fs.Bool("rich", false, "parse markdown subset (```code blocks```, `code`, **bold**) into Telegram formatting")
 	replyTo := fs.Int("reply-to", 0, "message ID to reply to (threaded reply)")
 	fs.SetOutput(os.Stderr)
 	_ = fs.Parse(args)
@@ -654,6 +803,13 @@ func cmdSend(args []string) error {
 	if *chat == "" && len(rest) >= 2 {
 		*chat = rest[0]
 		*text = strings.Join(rest[1:], " ")
+	}
+	if *textFile != "" {
+		data, err := os.ReadFile(*textFile)
+		if err != nil {
+			return err
+		}
+		*text = string(data)
 	}
 	if strings.TrimSpace(*chat) == "" || strings.TrimSpace(*text) == "" {
 		return fmt.Errorf("send: --chat and --text are required (or: send <chat> <text>)")
@@ -673,7 +829,12 @@ func cmdSend(args []string) error {
 		auditCLI(cfg, "send", *chat, "error: not in allowlist", "")
 		return err
 	}
-	id, err := c.SendReply(ctx, *chat, *text, *replyTo)
+	var id int
+	if *rich {
+		id, err = c.SendRich(ctx, *chat, *text, *replyTo)
+	} else {
+		id, err = c.SendReply(ctx, *chat, *text, *replyTo)
+	}
 	if err != nil {
 		auditCLI(cfg, "send", *chat, "error: "+err.Error(), "")
 		return err
@@ -762,6 +923,91 @@ func cmdSendVideo(args []string) error {
 	return nil
 }
 
+// cmdSendVoice sends a voice message. Usage:
+// send-voice --chat X --file /path/voice.ogg [--caption "..."]
+// The file must be OGG/Opus, which is what Telegram voice messages use.
+func cmdSendVoice(args []string) error {
+	fs := flag.NewFlagSet("send-voice", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat username, phone, t.me link, numeric chat ID, or 'me' for Saved Messages")
+	file := fs.String("file", "", "local OGG/Opus voice file to send")
+	caption := fs.String("caption", "", "voice caption")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*chat) == "" || strings.TrimSpace(*file) == "" {
+		return fmt.Errorf("send-voice: --chat and --file are required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		auditCLI(cfg, "send-voice", *chat, "error: not in allowlist", *file)
+		return err
+	}
+	id, err := c.SendVoice(ctx, *chat, *file, *caption)
+	if err != nil {
+		auditCLI(cfg, "send-voice", *chat, "error: "+err.Error(), *file)
+		return err
+	}
+	auditCLI(cfg, "send-voice", *chat, "ok", *file)
+	printJSON(map[string]any{"ok": true, "message_id": id})
+	return nil
+}
+
+// cmdClick presses an inline callback button on a bot message.
+// Usage: click --chat X --message-id N (--data-base64 B | --data-text T)
+// The data comes from a prior read/export: a button's data_base64
+// (exact bytes) or, when printable, its data_text.
+func cmdClick(args []string) error {
+	fs := flag.NewFlagSet("click", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat username, phone, t.me link or numeric chat ID")
+	messageID := fs.Int("message-id", 0, "ID of the message carrying the button")
+	dataBase64 := fs.String("data-base64", "", "button callback data, base64 (from a read/export)")
+	dataText := fs.String("data-text", "", "button callback data as plain text")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*chat) == "" || *messageID <= 0 {
+		return fmt.Errorf("click: --chat and --message-id are required")
+	}
+	data, err := client.DecodeCallbackData(*dataBase64, *dataText)
+	if err != nil {
+		return fmt.Errorf("click: %w", err)
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	detail := fmt.Sprintf("message_id=%d", *messageID)
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		auditCLI(cfg, "click", *chat, "error: not in allowlist", detail)
+		return err
+	}
+	ans, err := c.ClickCallback(ctx, *chat, *messageID, data)
+	if err != nil {
+		auditCLI(cfg, "click", *chat, "error: "+err.Error(), detail)
+		return err
+	}
+	auditCLI(cfg, "click", *chat, "ok", detail)
+	printJSON(map[string]any{"ok": true, "chat": *chat, "message_id": *messageID, "answer": ans})
+	return nil
+}
+
 // cmdJoin joins a private channel/group via an invite link or hash.
 // Usage: join <t.me/+HASH or HASH>
 // Note: no allowlist pre-check — a chat that has not been joined yet
@@ -788,6 +1034,169 @@ func cmdJoin(args []string) error {
 	}
 	auditCLI(cfg, "join", strconv.FormatInt(id, 10), "ok", title)
 	printJSON(map[string]any{"ok": true, "chat_id": id, "title": title})
+	return nil
+}
+
+// cmdJoinPublic joins a public channel/group by username.
+// Usage: join-public <username|@username|t.me/username>
+func cmdJoinPublic(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("join-public: a username is required (join-public <username>)")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	id, title, err := c.JoinPublic(ctx, args[0])
+	if err != nil {
+		auditCLI(cfg, "join-public", args[0], "error: "+err.Error(), "")
+		return err
+	}
+	auditCLI(cfg, "join-public", strconv.FormatInt(id, 10), "ok", title)
+	printJSON(map[string]any{"ok": true, "chat_id": id, "title": title})
+	return nil
+}
+
+// cmdCreateChannel creates a broadcast channel.
+// Usage: create-channel <title> [about]
+func cmdCreateChannel(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("create-channel: a title is required (create-channel <title> [about])")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	about := ""
+	if len(args) > 1 {
+		about = args[1]
+	}
+	id, title, err := c.CreateChannel(ctx, args[0], about)
+	if err != nil {
+		auditCLI(cfg, "create-channel", args[0], "error: "+err.Error(), "")
+		return err
+	}
+	auditCLI(cfg, "create-channel", strconv.FormatInt(id, 10), "ok", title)
+	printJSON(map[string]any{"ok": true, "chat_id": id, "title": title})
+	return nil
+}
+
+// cmdPromote makes a user/bot an admin of a channel.
+// Usage: promote <channel> <user>
+func cmdPromote(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("promote: channel and user are required (promote <channel> <user>)")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.PromoteAdmin(ctx, args[0], args[1]); err != nil {
+		auditCLI(cfg, "promote", args[0], "error: "+err.Error(), args[1])
+		return err
+	}
+	auditCLI(cfg, "promote", args[0], "ok", args[1])
+	printJSON(map[string]any{"ok": true, "channel": args[0], "user": args[1]})
+	return nil
+}
+
+// cmdAdmins lists a channel's administrators.
+// Usage: admins <channel>
+func cmdAdmins(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("admins: a channel is required (admins <channel>)")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	admins, err := c.ChannelAdmins(ctx, args[0])
+	if err != nil {
+		auditCLI(cfg, "admins", args[0], "error: "+err.Error(), "")
+		return err
+	}
+	auditCLI(cfg, "admins", args[0], "ok", "")
+	printJSON(map[string]any{"ok": true, "admins": admins})
+	return nil
+}
+
+// cmdDemote removes a user's admin rights in a channel.
+// Usage: demote <channel> <user>
+func cmdDemote(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("demote: channel and user are required (demote <channel> <user>)")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.DemoteAdmin(ctx, args[0], args[1]); err != nil {
+		auditCLI(cfg, "demote", args[0], "error: "+err.Error(), args[1])
+		return err
+	}
+	auditCLI(cfg, "demote", args[0], "ok", args[1])
+	printJSON(map[string]any{"ok": true, "channel": args[0], "user": args[1]})
+	return nil
+}
+
+// cmdRestrictAdmin sets a channel admin's rights with add-admins off.
+// Usage: restrict-admin <channel> <user>
+func cmdRestrictAdmin(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("restrict-admin: channel and user are required (restrict-admin <channel> <user>)")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.SetAdminRights(ctx, args[0], args[1], false); err != nil {
+		auditCLI(cfg, "restrict-admin", args[0], "error: "+err.Error(), args[1])
+		return err
+	}
+	auditCLI(cfg, "restrict-admin", args[0], "ok", args[1])
+	printJSON(map[string]any{"ok": true, "channel": args[0], "user": args[1]})
 	return nil
 }
 
@@ -1447,4 +1856,927 @@ func cmdSettingsPhotoDelete(args []string) error {
 	auditCLI(cfg, "settings-photo-delete", "", "ok", "")
 	printJSON(map[string]any{"ok": true, "photo_id": id})
 	return nil
+}
+
+// --- Telegram Business commands ---
+
+// recipientFlags carries the shared recipient-selection flags.
+type recipientFlags struct {
+	existing, newChats, contacts, nonContacts, excludeSelected *bool
+	users, excludeUsers                                        *string
+}
+
+func addRecipientFlags(fs *flag.FlagSet, withExclude bool) *recipientFlags {
+	rf := &recipientFlags{
+		existing:        fs.Bool("existing-chats", false, "apply to existing chats"),
+		newChats:        fs.Bool("new-chats", false, "apply to new chats"),
+		contacts:        fs.Bool("contacts", false, "apply to contacts"),
+		nonContacts:     fs.Bool("non-contacts", false, "apply to non-contacts"),
+		excludeSelected: fs.Bool("exclude-selected", false, "treat --users as exclusions"),
+		users:           fs.String("users", "", "comma-separated user IDs"),
+	}
+	if withExclude {
+		rf.excludeUsers = fs.String("exclude-users", "", "comma-separated user IDs to exclude")
+	}
+	return rf
+}
+
+// recipients builds client.Recipients; with no category flag set it
+// defaults to all chats (the Telegram client default).
+func (rf *recipientFlags) recipients() (client.Recipients, error) {
+	users, err := parseIDList(*rf.users)
+	if err != nil {
+		return client.Recipients{}, err
+	}
+	rec := client.Recipients{
+		ExistingChats:   *rf.existing,
+		NewChats:        *rf.newChats,
+		Contacts:        *rf.contacts,
+		NonContacts:     *rf.nonContacts,
+		ExcludeSelected: *rf.excludeSelected,
+		Users:           users,
+	}
+	if !rec.ExistingChats && !rec.NewChats && !rec.Contacts && !rec.NonContacts {
+		rec.ExistingChats, rec.NewChats, rec.Contacts, rec.NonContacts = true, true, true, true
+	}
+	return rec, nil
+}
+
+func (rf *recipientFlags) botRecipients() (client.BotRecipients, error) {
+	rec, err := rf.recipients()
+	if err != nil {
+		return client.BotRecipients{}, err
+	}
+	out := client.BotRecipients{Recipients: rec}
+	if rf.excludeUsers != nil {
+		exclude, err := parseIDList(*rf.excludeUsers)
+		if err != nil {
+			return client.BotRecipients{}, err
+		}
+		out.ExcludeUsers = exclude
+	}
+	return out, nil
+}
+
+// parseBoolFlag parses a required true|false flag value.
+func parseBoolFlag(fs *flag.FlagSet, name, value string) (bool, error) {
+	if !setFlags(fs)[name] {
+		return false, fmt.Errorf("--%s true|false is required", name)
+	}
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	default:
+		return false, fmt.Errorf("--%s must be true or false", name)
+	}
+}
+
+func openBusinessClient() (config.Config, context.Context, context.CancelFunc, *client.Client, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return cfg, nil, nil, nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		cancel()
+		return cfg, nil, nil, nil, err
+	}
+	return cfg, ctx, cancel, c, nil
+}
+
+// cmdBusiness prints the Telegram Business snapshot (JSON).
+func cmdBusiness(args []string) error {
+	fs := flag.NewFlagSet("business", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	_, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	biz, err := c.Business(ctx)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "business": biz})
+	return nil
+}
+
+// cmdBusinessTimezones lists timezones for opening hours (JSON).
+func cmdBusinessTimezones(args []string) error {
+	fs := flag.NewFlagSet("business-timezones", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	_, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	tzs, err := c.Timezones(ctx)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "timezones": tzs})
+	return nil
+}
+
+// cmdBusinessHours sets or clears opening hours. Usage:
+// business-hours --timezone ID --spec "mon 09:00-18:00,..." | --clear
+func cmdBusinessHours(args []string) error {
+	fs := flag.NewFlagSet("business-hours", flag.ContinueOnError)
+	timezone := fs.String("timezone", "", "timezone ID (see business-timezones)")
+	spec := fs.String("spec", "", "opening-hours spec, e.g. \"mon 09:00-18:00, fri 22:00-sat 02:00\"")
+	clear := fs.Bool("clear", false, "remove opening hours")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	if *clear {
+		ok, err := c.ClearWorkHours(ctx)
+		if err != nil {
+			return err
+		}
+		auditCLI(cfg, "business-hours-clear", "", "ok", "")
+		printJSON(map[string]any{"ok": ok, "cleared": true})
+		return nil
+	}
+	intervals, err := client.ParseWorkHoursSpec(*spec)
+	if err != nil {
+		return err
+	}
+	hours, err := c.SetWorkHours(ctx, *timezone, intervals)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-hours", "", "ok", *timezone)
+	printJSON(map[string]any{"ok": true, "work_hours": hours})
+	return nil
+}
+
+// cmdBusinessLocation sets or clears the business location. Usage:
+// business-location --address X [--lat N --long N] | --clear
+func cmdBusinessLocation(args []string) error {
+	fs := flag.NewFlagSet("business-location", flag.ContinueOnError)
+	address := fs.String("address", "", "business address (max 96 chars)")
+	lat := fs.Float64("lat", 0, "latitude")
+	long := fs.Float64("long", 0, "longitude")
+	clear := fs.Bool("clear", false, "remove the business location")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	if *clear {
+		ok, err := c.ClearBusinessLocation(ctx)
+		if err != nil {
+			return err
+		}
+		auditCLI(cfg, "business-location-clear", "", "ok", "")
+		printJSON(map[string]any{"ok": ok, "cleared": true})
+		return nil
+	}
+	set := setFlags(fs)
+	var latP, longP *float64
+	if set["lat"] || set["long"] {
+		if !set["lat"] || !set["long"] {
+			return fmt.Errorf("business-location: --lat and --long must be set together")
+		}
+		latP, longP = lat, long
+	}
+	loc, err := c.SetBusinessLocation(ctx, *address, latP, longP)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-location", "", "ok", "")
+	printJSON(map[string]any{"ok": true, "location": loc})
+	return nil
+}
+
+// cmdBusinessGreeting configures the greeting automation. Usage:
+// business-greeting --shortcut-id N [--no-activity-days N] [recipient flags] | --clear
+func cmdBusinessGreeting(args []string) error {
+	fs := flag.NewFlagSet("business-greeting", flag.ContinueOnError)
+	shortcutID := fs.Int("shortcut-id", 0, "quick-reply shortcut ID to send")
+	noActivity := fs.Int("no-activity-days", 0, "re-trigger after N days of inactivity")
+	clear := fs.Bool("clear", false, "disable the greeting automation")
+	rf := addRecipientFlags(fs, false)
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	if *clear {
+		ok, err := c.ClearGreeting(ctx)
+		if err != nil {
+			return err
+		}
+		auditCLI(cfg, "business-greeting-clear", "", "ok", "")
+		printJSON(map[string]any{"ok": ok, "cleared": true})
+		return nil
+	}
+	rec, err := rf.recipients()
+	if err != nil {
+		return err
+	}
+	greeting, err := c.SetGreeting(ctx, *shortcutID, rec, *noActivity)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-greeting", "", "ok", "")
+	printJSON(map[string]any{"ok": true, "greeting": greeting})
+	return nil
+}
+
+// cmdBusinessAway configures the away automation. Usage:
+// business-away --shortcut-id N --schedule always|outside_work_hours|custom
+// [--start UNIX --end UNIX] [--offline-only] [recipient flags] | --clear
+func cmdBusinessAway(args []string) error {
+	fs := flag.NewFlagSet("business-away", flag.ContinueOnError)
+	shortcutID := fs.Int("shortcut-id", 0, "quick-reply shortcut ID to send")
+	schedule := fs.String("schedule", "", "always, outside_work_hours or custom")
+	start := fs.Int64("start", 0, "custom schedule start (unix)")
+	end := fs.Int64("end", 0, "custom schedule end (unix)")
+	offlineOnly := fs.Bool("offline-only", false, "send only while offline")
+	clear := fs.Bool("clear", false, "disable the away automation")
+	rf := addRecipientFlags(fs, false)
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	if *clear {
+		ok, err := c.ClearAway(ctx)
+		if err != nil {
+			return err
+		}
+		auditCLI(cfg, "business-away-clear", "", "ok", "")
+		printJSON(map[string]any{"ok": ok, "cleared": true})
+		return nil
+	}
+	rec, err := rf.recipients()
+	if err != nil {
+		return err
+	}
+	away, err := c.SetAway(ctx, *shortcutID, *schedule, *start, *end, *offlineOnly, rec)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-away", "", "ok", "")
+	printJSON(map[string]any{"ok": true, "away": away})
+	return nil
+}
+
+// cmdBusinessIntro sets or clears the business introduction. Usage:
+// business-intro --title X --description Y [--sticker-id N --sticker-hash N] | --clear
+func cmdBusinessIntro(args []string) error {
+	fs := flag.NewFlagSet("business-intro", flag.ContinueOnError)
+	title := fs.String("title", "", "intro title")
+	description := fs.String("description", "", "intro description")
+	stickerID := fs.Int64("sticker-id", 0, "sticker document ID")
+	stickerHash := fs.Int64("sticker-hash", 0, "sticker document access hash")
+	clear := fs.Bool("clear", false, "remove the custom intro")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	if *clear {
+		ok, err := c.ClearIntro(ctx)
+		if err != nil {
+			return err
+		}
+		auditCLI(cfg, "business-intro-clear", "", "ok", "")
+		printJSON(map[string]any{"ok": ok, "cleared": true})
+		return nil
+	}
+	intro, err := c.SetIntro(ctx, *title, *description, *stickerID, *stickerHash)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-intro", "", "ok", "")
+	printJSON(map[string]any{"ok": true, "intro": intro})
+	return nil
+}
+
+// cmdBusinessLinks lists business chat links (JSON).
+func cmdBusinessLinks(args []string) error {
+	fs := flag.NewFlagSet("business-links", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	_, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	links, err := c.ChatLinks(ctx)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "links": links})
+	return nil
+}
+
+// cmdBusinessLinkCreate creates a business chat link. Usage:
+// business-link-create --message X [--title Y]
+func cmdBusinessLinkCreate(args []string) error {
+	fs := flag.NewFlagSet("business-link-create", flag.ContinueOnError)
+	message := fs.String("message", "", "message to pre-fill")
+	title := fs.String("title", "", "link title (management label)")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	link, err := c.CreateChatLink(ctx, *message, *title)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-link-create", "", "ok", link.Slug)
+	printJSON(map[string]any{"ok": true, "link": link})
+	return nil
+}
+
+// cmdBusinessLinkEdit edits a business chat link. Usage:
+// business-link-edit --slug S --message X [--title Y]
+func cmdBusinessLinkEdit(args []string) error {
+	fs := flag.NewFlagSet("business-link-edit", flag.ContinueOnError)
+	slug := fs.String("slug", "", "link slug or full link")
+	message := fs.String("message", "", "new pre-filled message")
+	title := fs.String("title", "", "new link title")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	link, err := c.EditChatLink(ctx, *slug, *message, *title)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-link-edit", "", "ok", link.Slug)
+	printJSON(map[string]any{"ok": true, "link": link})
+	return nil
+}
+
+// cmdBusinessLinkDelete deletes a business chat link. Usage:
+// business-link-delete --slug S
+func cmdBusinessLinkDelete(args []string) error {
+	fs := flag.NewFlagSet("business-link-delete", flag.ContinueOnError)
+	slug := fs.String("slug", "", "link slug or full link")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.DeleteChatLink(ctx, *slug)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-link-delete", "", "ok", *slug)
+	printJSON(map[string]any{"ok": ok, "deleted": true})
+	return nil
+}
+
+// cmdBusinessLinkResolve opens a business chat link. Usage:
+// business-link-resolve --slug S
+func cmdBusinessLinkResolve(args []string) error {
+	fs := flag.NewFlagSet("business-link-resolve", flag.ContinueOnError)
+	slug := fs.String("slug", "", "link slug or full link")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	_, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	resolved, err := c.ResolveChatLink(ctx, *slug)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "resolved": resolved})
+	return nil
+}
+
+// cmdBusinessBots lists connected business bots (JSON).
+func cmdBusinessBots(args []string) error {
+	fs := flag.NewFlagSet("business-bots", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	_, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	bots, err := c.ConnectedBots(ctx)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "bots": bots})
+	return nil
+}
+
+// cmdBusinessBotConnect connects a business bot. Usage:
+// business-bot-connect --bot @bot [--rights reply,read_messages|all]
+// [recipient flags] [--exclude-users 1,2]
+func cmdBusinessBotConnect(args []string) error {
+	fs := flag.NewFlagSet("business-bot-connect", flag.ContinueOnError)
+	bot := fs.String("bot", "", "bot @username or ID")
+	rightsSpec := fs.String("rights", "", "comma-separated rights, or \"all\"")
+	rf := addRecipientFlags(fs, true)
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*bot) == "" {
+		return fmt.Errorf("business-bot-connect: --bot is required")
+	}
+	rights, err := client.ParseBotRights(*rightsSpec)
+	if err != nil {
+		return err
+	}
+	rec, err := rf.botRecipients()
+	if err != nil {
+		return err
+	}
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	info, err := c.ConnectBot(ctx, *bot, rec, rights)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-bot-connect", "", "ok", *bot)
+	printJSON(map[string]any{"ok": true, "bot": info})
+	return nil
+}
+
+// cmdBusinessBotDisconnect disconnects a business bot. Usage:
+// business-bot-disconnect --bot @bot
+func cmdBusinessBotDisconnect(args []string) error {
+	fs := flag.NewFlagSet("business-bot-disconnect", flag.ContinueOnError)
+	bot := fs.String("bot", "", "bot @username or ID")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*bot) == "" {
+		return fmt.Errorf("business-bot-disconnect: --bot is required")
+	}
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.DisconnectBot(ctx, *bot)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-bot-disconnect", "", "ok", *bot)
+	printJSON(map[string]any{"ok": ok, "disconnected": true})
+	return nil
+}
+
+// cmdBusinessBotPause pauses/resumes bot handling for a chat. Usage:
+// business-bot-pause --chat X [--resume]
+func cmdBusinessBotPause(args []string) error {
+	fs := flag.NewFlagSet("business-bot-pause", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat name, @username or ID")
+	resume := fs.Bool("resume", false, "resume instead of pause")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*chat) == "" {
+		return fmt.Errorf("business-bot-pause: --chat is required")
+	}
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.SetBotPaused(ctx, *chat, !*resume)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-bot-pause", *chat, "ok", "")
+	printJSON(map[string]any{"ok": ok, "paused": !*resume})
+	return nil
+}
+
+// cmdBusinessBotDisablePeer disconnects a chat from business bots.
+// Usage: business-bot-disable-peer --chat X
+func cmdBusinessBotDisablePeer(args []string) error {
+	fs := flag.NewFlagSet("business-bot-disable-peer", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat name, @username or ID")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*chat) == "" {
+		return fmt.Errorf("business-bot-disable-peer: --chat is required")
+	}
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.DisablePeerBot(ctx, *chat)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-bot-disable-peer", *chat, "ok", "")
+	printJSON(map[string]any{"ok": ok, "disabled": true})
+	return nil
+}
+
+// cmdBusinessBotConfirm confirms a bot connection request. Usage:
+// business-bot-confirm --bot @bot
+func cmdBusinessBotConfirm(args []string) error {
+	fs := flag.NewFlagSet("business-bot-confirm", flag.ContinueOnError)
+	bot := fs.String("bot", "", "bot @username or ID")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*bot) == "" {
+		return fmt.Errorf("business-bot-confirm: --bot is required")
+	}
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.ConfirmBotConnection(ctx, *bot)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-bot-confirm", "", "ok", *bot)
+	printJSON(map[string]any{"ok": ok, "confirmed": true})
+	return nil
+}
+
+// cmdBusinessAds toggles sponsored messages. Usage:
+// business-ads --enabled true|false
+func cmdBusinessAds(args []string) error {
+	fs := flag.NewFlagSet("business-ads", flag.ContinueOnError)
+	enabled := fs.String("enabled", "", "true or false")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	value, err := parseBoolFlag(fs, "enabled", *enabled)
+	if err != nil {
+		return err
+	}
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.SetSponsoredMessages(ctx, value)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-ads", "", "ok", "")
+	printJSON(map[string]any{"ok": ok, "sponsored_enabled": value})
+	return nil
+}
+
+// cmdBusinessFolderTags toggles folder tags. Usage:
+// business-folder-tags --enabled true|false
+func cmdBusinessFolderTags(args []string) error {
+	fs := flag.NewFlagSet("business-folder-tags", flag.ContinueOnError)
+	enabled := fs.String("enabled", "", "true or false")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	value, err := parseBoolFlag(fs, "enabled", *enabled)
+	if err != nil {
+		return err
+	}
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.SetFolderTags(ctx, value)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-folder-tags", "", "ok", "")
+	printJSON(map[string]any{"ok": ok, "folder_tags": value})
+	return nil
+}
+
+// cmdBusinessEmojiStatus sets or clears the emoji status. Usage:
+// business-emoji-status --document-id N | --clear
+func cmdBusinessEmojiStatus(args []string) error {
+	fs := flag.NewFlagSet("business-emoji-status", flag.ContinueOnError)
+	documentID := fs.Int64("document-id", 0, "custom emoji document ID")
+	clear := fs.Bool("clear", false, "clear the emoji status")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if !*clear && *documentID == 0 {
+		return fmt.Errorf("business-emoji-status: set --document-id or --clear")
+	}
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.SetEmojiStatus(ctx, *documentID)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "business-emoji-status", "", "ok", "")
+	printJSON(map[string]any{"ok": ok, "document_id": *documentID})
+	return nil
+}
+
+// cmdQuickReplies lists quick-reply shortcuts (JSON).
+func cmdQuickReplies(args []string) error {
+	fs := flag.NewFlagSet("quick-replies", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	_, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	replies, err := c.QuickReplies(ctx)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "quick_replies": replies})
+	return nil
+}
+
+// cmdQuickReplyMessages lists a shortcut's messages. Usage:
+// quick-reply-messages --shortcut-id N
+func cmdQuickReplyMessages(args []string) error {
+	fs := flag.NewFlagSet("quick-reply-messages", flag.ContinueOnError)
+	shortcutID := fs.Int("shortcut-id", 0, "shortcut ID")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	_, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	messages, err := c.QuickReplyMessages(ctx, *shortcutID)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "messages": messages})
+	return nil
+}
+
+// cmdQuickReplyAdd adds a text message to a shortcut. Usage:
+// quick-reply-add (--shortcut NAME | --shortcut-id N) --text "..."
+func cmdQuickReplyAdd(args []string) error {
+	fs := flag.NewFlagSet("quick-reply-add", flag.ContinueOnError)
+	shortcut := fs.String("shortcut", "", "shortcut name (creates it)")
+	shortcutID := fs.Int("shortcut-id", 0, "existing shortcut ID")
+	text := fs.String("text", "", "message text")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	id, msgID, err := c.AddQuickReplyMessage(ctx, *shortcut, *shortcutID, *text)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "quick-reply-add", "", "ok", "")
+	printJSON(map[string]any{"ok": true, "shortcut_id": id, "message_id": msgID})
+	return nil
+}
+
+// cmdQuickReplySend sends a shortcut to a chat. Usage:
+// quick-reply-send --chat X --shortcut-id N [--ids 1,2]
+func cmdQuickReplySend(args []string) error {
+	fs := flag.NewFlagSet("quick-reply-send", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat name, @username or ID")
+	shortcutID := fs.Int("shortcut-id", 0, "shortcut ID")
+	idsSpec := fs.String("ids", "", "comma-separated message IDs (empty = all)")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*chat) == "" {
+		return fmt.Errorf("quick-reply-send: --chat is required")
+	}
+	ids, err := parseIntList(*idsSpec)
+	if err != nil {
+		return err
+	}
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	sent, err := c.SendQuickReply(ctx, *chat, *shortcutID, ids)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "quick-reply-send", *chat, "ok", "")
+	printJSON(map[string]any{"ok": true, "sent": sent})
+	return nil
+}
+
+// cmdQuickReplyEdit edits a shortcut message. Usage:
+// quick-reply-edit --shortcut-id N --id N --text "..."
+func cmdQuickReplyEdit(args []string) error {
+	fs := flag.NewFlagSet("quick-reply-edit", flag.ContinueOnError)
+	shortcutID := fs.Int("shortcut-id", 0, "shortcut ID")
+	id := fs.Int("id", 0, "message ID")
+	text := fs.String("text", "", "new message text")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.EditQuickReplyMessage(ctx, *shortcutID, *id, *text)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "quick-reply-edit", "", "ok", "")
+	printJSON(map[string]any{"ok": ok, "edited": true})
+	return nil
+}
+
+// cmdQuickReplyDeleteMessages deletes shortcut messages. Usage:
+// quick-reply-delete-messages --shortcut-id N --ids 1,2
+func cmdQuickReplyDeleteMessages(args []string) error {
+	fs := flag.NewFlagSet("quick-reply-delete-messages", flag.ContinueOnError)
+	shortcutID := fs.Int("shortcut-id", 0, "shortcut ID")
+	idsSpec := fs.String("ids", "", "comma-separated message IDs")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	ids, err := parseIntList(*idsSpec)
+	if err != nil {
+		return err
+	}
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.DeleteQuickReplyMessages(ctx, *shortcutID, ids)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "quick-reply-delete-messages", "", "ok", "")
+	printJSON(map[string]any{"ok": ok, "deleted": len(ids)})
+	return nil
+}
+
+// cmdQuickReplyRename renames a shortcut. Usage:
+// quick-reply-rename --shortcut-id N --name X
+func cmdQuickReplyRename(args []string) error {
+	fs := flag.NewFlagSet("quick-reply-rename", flag.ContinueOnError)
+	shortcutID := fs.Int("shortcut-id", 0, "shortcut ID")
+	name := fs.String("name", "", "new shortcut name")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.RenameQuickReply(ctx, *shortcutID, *name)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "quick-reply-rename", "", "ok", "")
+	printJSON(map[string]any{"ok": ok, "renamed": true})
+	return nil
+}
+
+// cmdQuickReplyReorder reorders shortcuts. Usage:
+// quick-reply-reorder --order 1,2,3
+func cmdQuickReplyReorder(args []string) error {
+	fs := flag.NewFlagSet("quick-reply-reorder", flag.ContinueOnError)
+	orderSpec := fs.String("order", "", "comma-separated shortcut IDs in order")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	order, err := parseIntList(*orderSpec)
+	if err != nil {
+		return err
+	}
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.ReorderQuickReplies(ctx, order)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "quick-reply-reorder", "", "ok", "")
+	printJSON(map[string]any{"ok": ok, "reordered": true})
+	return nil
+}
+
+// cmdQuickReplyDelete deletes a shortcut. Usage:
+// quick-reply-delete --shortcut-id N
+func cmdQuickReplyDelete(args []string) error {
+	fs := flag.NewFlagSet("quick-reply-delete", flag.ContinueOnError)
+	shortcutID := fs.Int("shortcut-id", 0, "shortcut ID")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	cfg, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.DeleteQuickReply(ctx, *shortcutID)
+	if err != nil {
+		return err
+	}
+	auditCLI(cfg, "quick-reply-delete", "", "ok", "")
+	printJSON(map[string]any{"ok": ok, "deleted": true})
+	return nil
+}
+
+// cmdQuickReplyCheck checks a shortcut name. Usage:
+// quick-reply-check --name X
+func cmdQuickReplyCheck(args []string) error {
+	fs := flag.NewFlagSet("quick-reply-check", flag.ContinueOnError)
+	name := fs.String("name", "", "shortcut name")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	_, ctx, cancel, c, err := openBusinessClient()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer c.Close()
+	ok, err := c.CheckQuickReply(ctx, *name)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "available": ok})
+	return nil
+}
+
+// parseIntList parses a comma-separated list of ints.
+func parseIntList(s string) ([]int, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil, nil
+	}
+	var out []int
+	for _, part := range strings.Split(s, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return nil, fmt.Errorf("invalid ID %q", part)
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }

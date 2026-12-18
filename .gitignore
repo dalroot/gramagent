@@ -19,3 +19,21 @@ events.jsonl
 .vscode/
 *.swp
 .DS_Store
+
+# Local data, exports, runtime state — never publish
+/tdata-support/
+/export-*.json
+/export-*/
+/dl-photos-*/
+daemon.log
+*.bak*
+readme-preview.html
+README-preview.md
+brand/final/readme-preview.html
+brand/final/agentgram-site.html
+brand/refs/
+brand/official/
+brand/v2/
+brand/v3/
+brand/v4/
+brand/v5/

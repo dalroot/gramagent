@@ -85,6 +85,17 @@ older page (`0` means the newest messages).
 Reading a chat marks its messages as read, exactly like opening it
 in a Telegram client — the sender sees them as seen.
 
+Each message is complete, not text-only: sender name and username
+(`from_name`, `from_username`), media details (`media`: kind, file
+name, mime type, size, dimensions, duration, photo sizes, poll
+options, webpage fields, contact/geo fields, ...), rich-message
+text flattened from its blocks (`rich`, also mirrored into `text`
+when the plain field is empty — bots that send rich messages carry
+their words there), entities, forward origin, reactions, views,
+forwards, edit date, pin/silent flags, and service messages with
+their `action` (pin, join, title change, ...) instead of dropping
+them.
+
 ```json
 {
   "ok": true,
@@ -283,6 +294,27 @@ Response:
 If the account is already a member, it returns the chat without
 joining again.
 
+## `POST /click`
+
+Press an inline callback button on a bot message. Body (`chat`,
+`message_id`, and one of `data_base64` / `data_text` — the data as
+carried by a button in a `/read` or `/export` response):
+
+```json
+{"chat": "@examplebot", "message_id": 473, "data_base64": "Bg8AHRs..."}
+```
+
+Response:
+
+```json
+{"ok": true, "chat": "@examplebot", "message_id": 473,
+ "answer": {"alert": false, "cache_time": 1, "native_ui": true}}
+```
+
+`answer` is the bot's callback answer: an optional toast/alert
+`message` and an optional `url`. The bot's follow-up, if any, arrives
+as a new or edited message — read the chat again to see it.
+
 ## `GET /settings`
 
 The full account snapshot: profile, privacy rules, notification
@@ -397,6 +429,140 @@ delete the current profile photo.
 
 Response: `{"ok": true, "photo_id": 987654321}`.
 
+## Telegram Business
+
+Full capability matrix: [business-capabilities.md](business-capabilities.md).
+Everything except connected bots requires Telegram Premium
+(server-enforced). Recipient objects look like
+`{"existing_chats": true, "new_chats": true, "contacts": true,
+"non_contacts": true, "exclude_selected": false, "users": [123],
+"exclude_users": [456]}`; with no category set, all chats apply.
+
+## `GET /business`
+
+Business snapshot: Premium flag, opening hours, location, greeting
+and away automations, intro, sponsored-messages toggle.
+
+## `GET /business/timezones`
+
+Timezones accepted by `POST /business/hours`.
+
+## `POST /business/hours`
+
+```json
+{"timezone_id": "Asia/Tehran", "spec": "mon 09:00-18:00, fri 22:00-sat 02:00"}
+```
+
+or `{"timezone_id": "...", "weekly_open": [{"start_minute": 540,
+"end_minute": 1080}]}` (minutes of the week), or `{"clear": true}`.
+Intervals are validated and merged client-side per the official
+algorithm.
+
+## `POST /business/location`
+
+`{"address": "...", "lat": 35.7, "long": 51.4}` (geo optional) or
+`{"clear": true}`.
+
+## `POST /business/greeting`
+
+`{"shortcut_id": 1, "no_activity_days": 0, "recipients": {...}}` or
+`{"clear": true}`.
+
+## `POST /business/away`
+
+`{"shortcut_id": 1, "schedule": "always|outside_work_hours|custom",
+"start_date": 0, "end_date": 0, "offline_only": false,
+"recipients": {...}}` or `{"clear": true}`.
+
+## `POST /business/intro`
+
+`{"title": "...", "description": "...", "sticker_id": 0,
+"sticker_hash": 0}` or `{"clear": true}`.
+
+## `GET /business/links`
+
+List business chat links with view counts.
+
+## `POST /business/links/create` / `/edit` / `/delete` / `/resolve`
+
+Create: `{"message": "...", "title": "..."}`. Edit/delete/resolve
+take `{"slug": "..."}` (a full link works too); edit also takes the
+new `message`/`title`. Resolve opens the link (increments its view
+counter) and returns the peer and pre-filled message.
+
+## `GET /business/bots`
+
+List connected business bots with recipients and rights.
+
+## `POST /business/bots/connect`
+
+Connect a bot or update its settings. `rights` accepts an array of
+right names, `"all"`, or a rights object. Right names: `reply`,
+`read_messages`, `delete_sent_messages`, `delete_received_messages`,
+`edit_name`, `edit_bio`, `edit_profile_photo`, `edit_username`,
+`view_gifts`, `sell_gifts`, `change_gift_settings`,
+`transfer_and_upgrade_gifts`, `transfer_stars`, `manage_stories`.
+
+```json
+{"bot": "@mybot", "rights": ["reply", "read_messages"], "recipients": {"existing_chats": true, "new_chats": true}}
+```
+
+## `POST /business/bots/disconnect` / `/confirm`
+
+`{"bot": "@mybot"}` — disconnect fully, or confirm a pending
+connection request.
+
+## `POST /business/bots/pause`
+
+`{"chat": "...", "paused": true}` — pause/resume bot handling for
+one chat.
+
+## `POST /business/bots/disable-peer`
+
+`{"chat": "..."}` — permanently disconnect one chat from bots.
+
+## `POST /business/ads` / `POST /business/folder-tags`
+
+`{"enabled": true}` — sponsored-messages toggle / folder tags.
+
+## `POST /business/emoji-status`
+
+`{"document_id": 123}` or `{"clear": true}`.
+
+## `GET /quick-replies`
+
+List quick-reply shortcuts.
+
+## `GET /quick-replies/messages?shortcut_id=N`
+
+Messages stored in a shortcut (shortcut message IDs live in their
+own sequence).
+
+## `POST /quick-replies/add`
+
+`{"shortcut": "name", "text": "..."}` creates the shortcut if
+needed; `{"shortcut_id": 1, "text": "..."}` appends to an existing
+one. Returns `shortcut_id` and `message_id`.
+
+## `POST /quick-replies/send`
+
+`{"chat": "...", "shortcut_id": 1, "ids": [1, 2]}` — empty `ids`
+sends all shortcut messages.
+
+## `POST /quick-replies/edit`
+
+`{"shortcut_id": 1, "id": 2, "text": "..."}`.
+
+## `POST /quick-replies/delete-messages`
+
+`{"shortcut_id": 1, "ids": [1, 2]}`.
+
+## `POST /quick-replies/rename` / `/reorder` / `/delete` / `/check`
+
+Rename: `{"shortcut_id": 1, "name": "..."}`. Reorder:
+`{"order": [1, 2, 3]}`. Delete: `{"shortcut_id": 1}`. Check:
+`{"name": "..."}` returns `{"available": true}`.
+
 ## `GET /proxy` / `POST /proxy`
 
 The user proxy setting (Telegram Desktop-style), stored in `proxy.json`
@@ -496,7 +662,7 @@ send to. Entries are numeric chat IDs or usernames (with or without
 `@`, `t.me/` links work too). An empty list means "allow all"
 (backward compatible) — the allowlist only restricts once it has at
 least one entry. It is stored in `allowlist.json` (0600) and enforced
-on `/read`, `/send`, `/send-photo`, `/send-video` and the `/settings/block` and
+on `/read`, `/send`, `/send-photo`, `/send-video`, `/click` and the `/settings/block` and
 `/settings/unblock` writes. A blocked request gets HTTP 403
 (`not_allowed`).
 

@@ -20,6 +20,7 @@ import (
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/auth/qrlogin"
 	"github.com/gotd/td/tg"
+	"github.com/skip2/go-qrcode"
 	"golang.org/x/term"
 )
 
@@ -69,6 +70,15 @@ func QRLogin(ctx context.Context, api *tg.Client, dispatcher tg.UpdateDispatcher
 		},
 	})
 	_, err := q.Auth(ctx, loggedIn, func(ctx context.Context, token qrlogin.Token) error {
+		// Optional: also render the QR as a PNG (refreshed with the
+		// token) so an operator can scan it from a chat/image.
+		if path := os.Getenv("GRAMAGENT_QR_PNG"); path != "" {
+			if err := qrcode.WriteFile(token.URL(), qrcode.Medium, 512, path); err != nil {
+				fmt.Println("QR PNG write failed:", err)
+			} else {
+				fmt.Println("QR PNG updated:", path)
+			}
+		}
 		fmt.Println()
 		fmt.Println("Open this link in Telegram, or scan the QR code for it")
 		fmt.Println("from Settings → Devices → Link Desktop Device:")

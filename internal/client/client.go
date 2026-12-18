@@ -8,6 +8,7 @@ package client
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,6 +53,8 @@ func New(cfg config.Config, storage telegram.SessionStorage, handler telegram.Up
 	tgClient := telegram.NewClient(cfg.AppID, cfg.AppHash, telegram.Options{
 		SessionStorage: storage,
 		UpdateHandler:  handler,
+		// Anti-spam envelope: spaced writes + FLOOD_WAIT respect.
+		Middlewares: []telegram.Middleware{&rateLimitMiddleware{}},
 		// Resolver from the user proxy setting (see proxy.go). With
 		// type "none" this is exactly the old wiring: Plain dialling
 		// through the proxy from the environment. A direct MTProto
@@ -59,7 +62,7 @@ func New(cfg config.Config, storage telegram.SessionStorage, handler telegram.Up
 		// handshake, so the proxy is the only working path here.
 		Resolver: resolver,
 		Device: telegram.DeviceConfig{
-			DeviceModel:    "GramAgent",
+			DeviceModel:    "AgentGram",
 			SystemVersion:  "Linux",
 			AppVersion:     version.Version,
 			SystemLangCode: "en",
@@ -159,15 +162,201 @@ type Dialog struct {
 	LastMessageDate int64  `json:"last_message_date,omitempty"`
 }
 
-// Message is one message from a chat history.
+// Button is one inline/reply keyboard button attached to a message.
+// Callback data is carried both base64-encoded (exact bytes) and, when
+// it is printable text, as a plain string.
+type Button struct {
+	Text       string `json:"text"`
+	Type       string `json:"type"`
+	DataBase64 string `json:"data_base64,omitempty"`
+	DataText   string `json:"data_text,omitempty"`
+	URL        string `json:"url,omitempty"`
+	Query      string `json:"query,omitempty"`
+	UserID     int64  `json:"user_id,omitempty"`
+	CopyText   string `json:"copy_text,omitempty"`
+}
+
+// Message is one message from a chat history. Beyond the plain text
+// it carries everything an agent needs to actually read the message:
+// who sent it (name and username when Telegram reports them), media
+// details, rich-message text, entities, forwards, reactions, views
+// and service actions — a read must never come back as an empty shell
+// for a photo, poll or rich message.
 type Message struct {
-	ID      int    `json:"id"`
-	Date    int64  `json:"date"`
-	Text    string `json:"text,omitempty"`
-	Out     bool   `json:"out"`
-	FromID  int64  `json:"from_id,omitempty"`
-	ChatID  int64  `json:"chat_id"`
-	ReplyTo int    `json:"reply_to,omitempty"`
+	ID           int            `json:"id"`
+	Type         string         `json:"type,omitempty"` // "message" or "service"
+	Date         int64          `json:"date"`
+	EditDate     int64          `json:"edit_date,omitempty"`
+	Text         string         `json:"text,omitempty"`
+	Out          bool           `json:"out"`
+	FromID       int64          `json:"from_id,omitempty"`
+	FromName     string         `json:"from_name,omitempty"`
+	FromUsername string         `json:"from_username,omitempty"`
+	ChatID       int64          `json:"chat_id"`
+	ReplyTo      int            `json:"reply_to,omitempty"`
+	ReplyQuote   string         `json:"reply_quote,omitempty"`
+	Buttons      [][]Button     `json:"buttons,omitempty"`
+	Media        *MediaInfo     `json:"media,omitempty"`
+	Rich         *RichInfo      `json:"rich,omitempty"`
+	Entities     []Entity       `json:"entities,omitempty"`
+	Forwarded    *ForwardInfo   `json:"forwarded,omitempty"`
+	Reactions    []ReactionInfo `json:"reactions,omitempty"`
+	Views        int            `json:"views,omitempty"`
+	Forwards     int            `json:"forwards,omitempty"`
+	GroupedID    int64          `json:"grouped_id,omitempty"`
+	ViaBotID     int64          `json:"via_bot_id,omitempty"`
+	PostAuthor   string         `json:"post_author,omitempty"`
+	Pinned       bool           `json:"pinned,omitempty"`
+	Silent       bool           `json:"silent,omitempty"`
+	Mentioned    bool           `json:"mentioned,omitempty"`
+	TTLPeriod    int            `json:"ttl_period,omitempty"`
+	Action       string         `json:"action,omitempty"` // service messages
+}
+
+// MediaInfo describes a message's media attachment. Kind is the
+// agent-facing category (photo, video, voice, sticker, document,
+// contact, geo, poll, webpage, ...); the remaining fields carry
+// whatever that kind reports.
+type MediaInfo struct {
+	Kind          string   `json:"kind"`
+	FileName      string   `json:"file_name,omitempty"`
+	MimeType      string   `json:"mime_type,omitempty"`
+	SizeBytes     int64    `json:"size_bytes,omitempty"`
+	Width         int      `json:"width,omitempty"`
+	Height        int      `json:"height,omitempty"`
+	DurationSec   int      `json:"duration_seconds,omitempty"`
+	Title         string   `json:"title,omitempty"`
+	Performer     string   `json:"performer,omitempty"`
+	Voice         bool     `json:"voice,omitempty"`
+	Round         bool     `json:"round,omitempty"`
+	StickerAlt    string   `json:"sticker_alt,omitempty"`
+	PhotoSizes    []string `json:"photo_sizes,omitempty"`
+	Spoiler       bool     `json:"spoiler,omitempty"`
+	TTLSeconds    int      `json:"ttl_seconds,omitempty"`
+	URL           string   `json:"url,omitempty"`
+	SiteName      string   `json:"site_name,omitempty"`
+	Description   string   `json:"description,omitempty"`
+	Author        string   `json:"author,omitempty"`
+	Question      string   `json:"question,omitempty"`
+	Options       []string `json:"options,omitempty"`
+	TotalVoters   int      `json:"total_voters,omitempty"`
+	Latitude      float64  `json:"latitude,omitempty"`
+	Longitude     float64  `json:"longitude,omitempty"`
+	PlaceTitle    string   `json:"place_title,omitempty"`
+	Address       string   `json:"address,omitempty"`
+	ContactName   string   `json:"contact_name,omitempty"`
+	ContactPhone  string   `json:"contact_phone,omitempty"`
+	ContactUserID int64    `json:"contact_user_id,omitempty"`
+	DiceEmoticon  string   `json:"dice_emoticon,omitempty"`
+	DiceValue     int      `json:"dice_value,omitempty"`
+	StoryID       int      `json:"story_id,omitempty"`
+	StoryPeerID   int64    `json:"story_peer_id,omitempty"`
+	StarsAmount   int64    `json:"stars_amount,omitempty"`
+	MediaCount    int      `json:"media_count,omitempty"`
+}
+
+// RichInfo carries a rich (Instant-View style) message flattened to
+// text, plus how many photos/documents its blocks reference.
+type RichInfo struct {
+	Text      string `json:"text,omitempty"`
+	Blocks    int    `json:"blocks,omitempty"`
+	Photos    int    `json:"photos,omitempty"`
+	Documents int    `json:"documents,omitempty"`
+}
+
+// Entity is one formatted span of a message text.
+type Entity struct {
+	Type     string `json:"type"`
+	Offset   int    `json:"offset"`
+	Length   int    `json:"length"`
+	URL      string `json:"url,omitempty"`
+	UserID   int64  `json:"user_id,omitempty"`
+	Language string `json:"language,omitempty"`
+}
+
+// ForwardInfo describes where a forwarded message came from.
+type ForwardInfo struct {
+	FromID       int64  `json:"from_id,omitempty"`
+	FromName     string `json:"from_name,omitempty"`
+	Date         int64  `json:"date,omitempty"`
+	ChannelPost  int    `json:"channel_post,omitempty"`
+	PostAuthor   string `json:"post_author,omitempty"`
+	SavedFromID  int64  `json:"saved_from_id,omitempty"`
+	SavedFromMsg int    `json:"saved_from_msg_id,omitempty"`
+}
+
+// ReactionInfo is one reaction kind on a message with its count.
+type ReactionInfo struct {
+	Emoticon      string `json:"emoticon,omitempty"`
+	CustomEmojiID int64  `json:"custom_emoji_id,omitempty"`
+	Paid          bool   `json:"paid,omitempty"`
+	Count         int    `json:"count"`
+	Chosen        bool   `json:"chosen,omitempty"`
+}
+
+// parseButtons extracts keyboard buttons (with callback data) from a
+// message's reply markup. Returns nil when there is no keyboard.
+func parseButtons(markup tg.ReplyMarkupClass) [][]Button {
+	switch m := markup.(type) {
+	case *tg.ReplyInlineMarkup:
+		rows := make([][]Button, 0, len(m.Rows))
+		for _, row := range m.Rows {
+			buttons := make([]Button, 0, len(row.Buttons))
+			for _, b := range row.Buttons {
+				btn := Button{Text: b.Text, Type: "inline"}
+				switch t := b.Type.(type) {
+				case *tg.InlineButtonTypeCallback:
+					btn.Type = "callback"
+					btn.DataBase64 = base64.StdEncoding.EncodeToString(t.Data)
+					if isPrintableText(t.Data) {
+						btn.DataText = string(t.Data)
+					}
+				case *tg.InlineButtonTypeURL:
+					btn.Type, btn.URL = "url", t.URL
+				case *tg.InlineButtonTypeURLAuth:
+					btn.Type, btn.URL = "url_auth", t.URL
+				case *tg.InlineButtonTypeWebView:
+					btn.Type, btn.URL = "web_view", t.URL
+				case *tg.InlineButtonTypeSwitchInline:
+					btn.Type, btn.Query = "switch_inline", t.Query
+				case *tg.InlineButtonTypeUserProfile:
+					btn.Type, btn.UserID = "user_profile", t.UserID
+				case *tg.InlineButtonTypeCopy:
+					btn.Type, btn.CopyText = "copy", t.CopyText
+				case *tg.InlineButtonTypeGame:
+					btn.Type = "game"
+				case *tg.InlineButtonTypeBuy:
+					btn.Type = "buy"
+				case *tg.InlineButtonTypeDisabled:
+					btn.Type = "disabled"
+				}
+				buttons = append(buttons, btn)
+			}
+			rows = append(rows, buttons)
+		}
+		return rows
+	case *tg.ReplyKeyboardMarkup:
+		rows := make([][]Button, 0, len(m.Rows))
+		for _, row := range m.Rows {
+			buttons := make([]Button, 0, len(row.Buttons))
+			for _, b := range row.Buttons {
+				buttons = append(buttons, Button{Text: b.Text, Type: "reply_keyboard"})
+			}
+			rows = append(rows, buttons)
+		}
+		return rows
+	default:
+		return nil
+	}
+}
+
+func isPrintableText(data []byte) bool {
+	for _, c := range data {
+		if c < 0x20 && c != '\n' && c != '\t' {
+			return false
+		}
+	}
+	return len(data) > 0
 }
 
 // Dialogs lists the most recent dialogs, newest first.
@@ -418,26 +607,154 @@ func parseMessages(res tg.MessagesMessagesClass) []Message {
 	default:
 		return nil
 	}
+	users, chats := resultPeers(res)
 	out := make([]Message, 0, len(msgs))
 	for _, m := range msgs {
-		msg, ok := m.(*tg.Message)
-		if !ok {
+		switch msg := m.(type) {
+		case *tg.Message:
+			out = append(out, convertMessage(msg, users, chats))
+		case *tg.MessageService:
+			out = append(out, convertServiceMessage(msg, users, chats))
+		default:
+			// MessageEmpty and friends carry nothing to read.
 			continue
 		}
-		item := Message{
-			ID:     msg.ID,
-			Date:   int64(msg.Date),
-			Text:   msg.Message,
-			Out:    msg.Out,
-			FromID: peerID(msg.FromID),
-			ChatID: peerID(msg.PeerID),
-		}
-		if h, ok := msg.ReplyTo.(*tg.MessageReplyHeader); ok {
-			item.ReplyTo = h.ReplyToMsgID
-		}
-		out = append(out, item)
 	}
 	return out
+}
+
+// resultPeers extracts the user/chat maps a history result carries,
+// so senders can be named instead of reported as bare IDs.
+func resultPeers(res tg.MessagesMessagesClass) (map[int64]*tg.User, map[int64]tg.ChatClass) {
+	var rawUsers []tg.UserClass
+	var rawChats []tg.ChatClass
+	switch v := res.(type) {
+	case *tg.MessagesMessages:
+		rawUsers, rawChats = v.Users, v.Chats
+	case *tg.MessagesMessagesSlice:
+		rawUsers, rawChats = v.Users, v.Chats
+	case *tg.MessagesChannelMessages:
+		rawUsers, rawChats = v.Users, v.Chats
+	}
+	users := map[int64]*tg.User{}
+	for _, u := range rawUsers {
+		if user, ok := u.(*tg.User); ok {
+			users[user.ID] = user
+		}
+	}
+	chats := map[int64]tg.ChatClass{}
+	for _, ch := range rawChats {
+		switch c := ch.(type) {
+		case *tg.Channel:
+			chats[c.ID] = c
+		case *tg.Chat:
+			chats[c.ID] = c
+		case *tg.ChannelForbidden:
+			chats[c.ID] = c
+		case *tg.ChatForbidden:
+			chats[c.ID] = c
+		}
+	}
+	return users, chats
+}
+
+// senderOf resolves a FromID peer to a display name and username.
+func senderOf(from tg.PeerClass, users map[int64]*tg.User, chats map[int64]tg.ChatClass) (string, string) {
+	if from == nil {
+		return "", ""
+	}
+	id := peerIDNum(from)
+	switch from.(type) {
+	case *tg.PeerUser:
+		if u, ok := users[id]; ok {
+			return displayName(u), u.Username
+		}
+	case *tg.PeerChannel:
+		if c, ok := chats[id].(*tg.Channel); ok {
+			return c.Title, c.Username
+		}
+		if c, ok := chats[id].(*tg.ChannelForbidden); ok {
+			return c.Title, ""
+		}
+	case *tg.PeerChat:
+		if c, ok := chats[id].(*tg.Chat); ok {
+			return c.Title, ""
+		}
+		if c, ok := chats[id].(*tg.ChatForbidden); ok {
+			return c.Title, ""
+		}
+	}
+	return "", ""
+}
+
+// convertMessage turns one MTProto message into a complete Message.
+func convertMessage(msg *tg.Message, users map[int64]*tg.User, chats map[int64]tg.ChatClass) Message {
+	fromName, fromUsername := senderOf(msg.FromID, users, chats)
+	item := Message{
+		ID:           msg.ID,
+		Type:         "message",
+		Date:         int64(msg.Date),
+		EditDate:     int64(msg.EditDate),
+		Text:         msg.Message,
+		Out:          msg.Out,
+		FromID:       peerID(msg.FromID),
+		FromName:     fromName,
+		FromUsername: fromUsername,
+		ChatID:       peerID(msg.PeerID),
+		Views:        msg.Views,
+		Forwards:     msg.Forwards,
+		GroupedID:    msg.GroupedID,
+		ViaBotID:     msg.ViaBotID,
+		PostAuthor:   msg.PostAuthor,
+		Pinned:       msg.Pinned,
+		Silent:       msg.Silent,
+		Mentioned:    msg.Mentioned,
+		TTLPeriod:    msg.TTLPeriod,
+	}
+	if h, ok := msg.ReplyTo.(*tg.MessageReplyHeader); ok {
+		item.ReplyTo = h.ReplyToMsgID
+		item.ReplyQuote = h.QuoteText
+	}
+	item.Buttons = parseButtons(msg.ReplyMarkup)
+	item.Entities = parseEntities(msg.Entities)
+	item.Forwarded = parseForward(msg)
+	item.Reactions = parseReactions(msg.Reactions)
+	if msg.Media != nil {
+		item.Media = parseMedia(msg.Media)
+	}
+	if rich := parseRichMessage(msg); rich != nil {
+		item.Rich = rich
+		if item.Text == "" {
+			item.Text = rich.Text
+		}
+	}
+	return item
+}
+
+// convertServiceMessage turns a service message (join, pin, title
+// change, ...) into a Message carrying its action instead of dropping
+// it from the read.
+func convertServiceMessage(msg *tg.MessageService, users map[int64]*tg.User, chats map[int64]tg.ChatClass) Message {
+	fromName, fromUsername := senderOf(msg.FromID, users, chats)
+	item := Message{
+		ID:           msg.ID,
+		Type:         "service",
+		Date:         int64(msg.Date),
+		Out:          msg.Out,
+		FromID:       peerID(msg.FromID),
+		FromName:     fromName,
+		FromUsername: fromUsername,
+		ChatID:       peerID(msg.PeerID),
+		Silent:       msg.Silent,
+		Mentioned:    msg.Mentioned,
+		TTLPeriod:    msg.TTLPeriod,
+		Action:       serviceActionName(msg.Action),
+		Reactions:    parseReactions(msg.Reactions),
+	}
+	if h, ok := msg.ReplyTo.(*tg.MessageReplyHeader); ok {
+		item.ReplyTo = h.ReplyToMsgID
+	}
+	return item
 }
 
 // Send sends a text message to a chat and returns the sent message ID
@@ -467,6 +784,102 @@ func (c *Client) SendReply(ctx context.Context, peer, text string, replyTo int) 
 		return 0, err
 	}
 	return extractSentMessageID(upd), nil
+}
+
+// SendRich sends a message with Telegram formatting parsed from a
+// small markdown subset: ```lang fenced blocks``` become code blocks
+// (Pre), `inline` becomes Code, and **text** becomes Bold. Everything
+// else is plain text. Code spans render copyable in Telegram clients.
+func (c *Client) SendRich(ctx context.Context, peer, markdown string, replyTo int) (int, error) {
+	if strings.TrimSpace(markdown) == "" {
+		return 0, fmt.Errorf("message text is empty")
+	}
+	inputPeer, err := c.ResolvePeer(ctx, peer)
+	if err != nil {
+		return 0, err
+	}
+	sender := message.NewSender(c.api)
+	b := sender.To(inputPeer).CloneBuilder()
+	if replyTo > 0 {
+		b = b.Reply(replyTo)
+	}
+	upd, err := b.StyledText(ctx, parseMarkdown(markdown)...)
+	if err != nil {
+		return 0, err
+	}
+	return extractSentMessageID(upd), nil
+}
+
+// parseMarkdown converts the supported markdown subset into styled
+// text options. Fenced blocks are handled first; inline code and
+// bold are parsed in the remaining segments.
+func parseMarkdown(md string) []styling.StyledTextOption {
+	var out []styling.StyledTextOption
+	rest := md
+	for {
+		start := strings.Index(rest, "```")
+		if start == -1 {
+			out = append(out, parseInline(rest)...)
+			break
+		}
+		out = append(out, parseInline(rest[:start])...)
+		rest = rest[start+3:]
+		lang := ""
+		if nl := strings.Index(rest, "\n"); nl != -1 && nl <= 20 {
+			lang = strings.TrimSpace(rest[:nl])
+			rest = rest[nl+1:]
+		}
+		end := strings.Index(rest, "```")
+		if end == -1 {
+			out = append(out, styling.Pre(rest, lang))
+			break
+		}
+		out = append(out, styling.Pre(strings.TrimSuffix(rest[:end], "\n"), lang))
+		rest = rest[end+3:]
+	}
+	return out
+}
+
+// parseInline handles `code` and **bold** spans in a plain segment.
+func parseInline(s string) []styling.StyledTextOption {
+	var out []styling.StyledTextOption
+	for len(s) > 0 {
+		codeAt := strings.Index(s, "`")
+		boldAt := strings.Index(s, "**")
+		next, kind := -1, ""
+		switch {
+		case codeAt != -1 && (boldAt == -1 || codeAt < boldAt):
+			next, kind = codeAt, "code"
+		case boldAt != -1:
+			next, kind = boldAt, "bold"
+		}
+		if next == -1 {
+			out = append(out, styling.Plain(s))
+			break
+		}
+		if next > 0 {
+			out = append(out, styling.Plain(s[:next]))
+		}
+		s = s[next:]
+		if kind == "code" {
+			end := strings.Index(s[1:], "`")
+			if end == -1 {
+				out = append(out, styling.Plain(s))
+				break
+			}
+			out = append(out, styling.Code(s[1:1+end]))
+			s = s[1+end+1:]
+		} else {
+			end := strings.Index(s[2:], "**")
+			if end == -1 {
+				out = append(out, styling.Plain(s))
+				break
+			}
+			out = append(out, styling.Bold(s[2:2+end]))
+			s = s[2+end+2:]
+		}
+	}
+	return out
 }
 
 // AllowChat reports whether target may be read from or sent to, per
@@ -597,6 +1010,296 @@ func (c *Client) JoinInvite(ctx context.Context, linkOrHash string) (int64, stri
 		return 0, "", fmt.Errorf("joined, but Telegram did not report the chat")
 	}
 	return chatInfo(chats[0])
+}
+
+// JoinPublic joins a public channel or group by its username
+// ("Novex_Guard", "@Novex_Guard" or "t.me/Novex_Guard"). It returns
+// the joined chat's dialog ID and title. If the account is already a
+// member, Telegram returns the chat without joining again.
+func (c *Client) JoinPublic(ctx context.Context, username string) (int64, string, error) {
+	name := strings.TrimSpace(username)
+	name = strings.TrimPrefix(name, "https://")
+	name = strings.TrimPrefix(name, "http://")
+	name = strings.TrimPrefix(name, "t.me/")
+	name = strings.TrimPrefix(name, "@")
+	name = strings.Trim(name, "/")
+	if name == "" {
+		return 0, "", fmt.Errorf("username is empty")
+	}
+	res, err := c.api.ContactsResolveUsername(ctx, &tg.ContactsResolveUsernameRequest{Username: name})
+	if err != nil {
+		return 0, "", err
+	}
+	var input *tg.InputChannel
+	for _, ch := range res.Chats {
+		if channel, ok := ch.(*tg.Channel); ok {
+			input = &tg.InputChannel{ChannelID: channel.ID, AccessHash: channel.AccessHash}
+			break
+		}
+	}
+	if input == nil {
+		return 0, "", fmt.Errorf("@%s is not a public channel or group", name)
+	}
+	res2, err := c.api.ChannelsJoinChannel(ctx, &tg.ChannelsJoinChannelRequest{Channel: input})
+	if err != nil {
+		return 0, "", err
+	}
+	okRes, ok := res2.(*tg.MessagesChatInviteJoinResultOk)
+	if !ok {
+		return 0, "", fmt.Errorf("unexpected join result: %T", res2)
+	}
+	chats := updatesChats(okRes.Updates)
+	if len(chats) == 0 {
+		return 0, "", fmt.Errorf("joined, but Telegram did not report the chat")
+	}
+	return chatInfo(chats[0])
+}
+
+// CreateChannel creates a new broadcast channel owned by the account.
+// It returns the new channel's dialog ID and title.
+func (c *Client) CreateChannel(ctx context.Context, title, about string) (int64, string, error) {
+	upd, err := c.api.ChannelsCreateChannel(ctx, &tg.ChannelsCreateChannelRequest{
+		Broadcast: true,
+		Title:     title,
+		About:     about,
+	})
+	if err != nil {
+		return 0, "", err
+	}
+	chats := updatesChats(upd)
+	if len(chats) == 0 {
+		return 0, "", fmt.Errorf("channel created, but Telegram did not report it")
+	}
+	return chatInfo(chats[0])
+}
+
+// PromoteAdmin makes a user (or bot) an administrator of a channel
+// with posting, editing, deleting, inviting and add-admins rights —
+// the set channel-automation bots typically require.
+func (c *Client) PromoteAdmin(ctx context.Context, channelRef, userRef string) error {
+	chPeer, err := c.ResolvePeer(ctx, channelRef)
+	if err != nil {
+		return err
+	}
+	ch, ok := chPeer.(*tg.InputPeerChannel)
+	if !ok {
+		return fmt.Errorf("%s is not a channel", channelRef)
+	}
+	uPeer, err := c.ResolvePeer(ctx, userRef)
+	if err != nil {
+		return err
+	}
+	u, ok := uPeer.(*tg.InputPeerUser)
+	if !ok {
+		return fmt.Errorf("%s is not a user", userRef)
+	}
+	_, err = c.api.ChannelsEditAdmin(ctx, &tg.ChannelsEditAdminRequest{
+		Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash},
+		UserID:  &tg.InputUser{UserID: u.UserID, AccessHash: u.AccessHash},
+		AdminRights: tg.ChatAdminRights{
+			ChangeInfo:     true,
+			PostMessages:   true,
+			EditMessages:   true,
+			DeleteMessages: true,
+			InviteUsers:    true,
+			AddAdmins:      true,
+		},
+	})
+	return err
+}
+
+// SetAdminRights sets a channel admin's rights explicitly: posting,
+// editing, deleting and inviting always on; add-admins controlled by
+// addAdmins.
+func (c *Client) SetAdminRights(ctx context.Context, channelRef, userRef string, addAdmins bool) error {
+	chPeer, err := c.ResolvePeer(ctx, channelRef)
+	if err != nil {
+		return err
+	}
+	ch, ok := chPeer.(*tg.InputPeerChannel)
+	if !ok {
+		return fmt.Errorf("%s is not a channel", channelRef)
+	}
+	uPeer, err := c.ResolvePeer(ctx, userRef)
+	if err != nil {
+		return err
+	}
+	u, ok := uPeer.(*tg.InputPeerUser)
+	if !ok {
+		return fmt.Errorf("%s is not a user", userRef)
+	}
+	_, err = c.api.ChannelsEditAdmin(ctx, &tg.ChannelsEditAdminRequest{
+		Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash},
+		UserID:  &tg.InputUser{UserID: u.UserID, AccessHash: u.AccessHash},
+		AdminRights: tg.ChatAdminRights{
+			ChangeInfo:     true,
+			PostMessages:   true,
+			EditMessages:   true,
+			DeleteMessages: true,
+			InviteUsers:    true,
+			AddAdmins:      addAdmins,
+		},
+	})
+	return err
+}
+
+// DemoteAdmin removes a user's admin rights in a channel.
+func (c *Client) DemoteAdmin(ctx context.Context, channelRef, userRef string) error {
+	chPeer, err := c.ResolvePeer(ctx, channelRef)
+	if err != nil {
+		return err
+	}
+	ch, ok := chPeer.(*tg.InputPeerChannel)
+	if !ok {
+		return fmt.Errorf("%s is not a channel", channelRef)
+	}
+	uPeer, err := c.ResolvePeer(ctx, userRef)
+	if err != nil {
+		return err
+	}
+	u, ok := uPeer.(*tg.InputPeerUser)
+	if !ok {
+		return fmt.Errorf("%s is not a user", userRef)
+	}
+	_, err = c.api.ChannelsEditAdmin(ctx, &tg.ChannelsEditAdminRequest{
+		Channel:     &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash},
+		UserID:      &tg.InputUser{UserID: u.UserID, AccessHash: u.AccessHash},
+		AdminRights: tg.ChatAdminRights{},
+	})
+	return err
+}
+
+// ChannelAdmins lists a channel's administrators as "id username name"
+// lines.
+func (c *Client) ChannelAdmins(ctx context.Context, channelRef string) ([]string, error) {
+	chPeer, err := c.ResolvePeer(ctx, channelRef)
+	if err != nil {
+		return nil, err
+	}
+	ch, ok := chPeer.(*tg.InputPeerChannel)
+	if !ok {
+		return nil, fmt.Errorf("%s is not a channel", channelRef)
+	}
+	res, err := c.api.ChannelsGetParticipants(ctx, &tg.ChannelsGetParticipantsRequest{
+		Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash},
+		Filter:  &tg.ChannelParticipantsAdmins{},
+		Limit:   100,
+	})
+	if err != nil {
+		return nil, err
+	}
+	part, ok := res.(*tg.ChannelsChannelParticipants)
+	if !ok {
+		return nil, fmt.Errorf("unexpected participants result: %T", res)
+	}
+	users := map[int64]*tg.User{}
+	for _, u := range part.Users {
+		if user, ok := u.(*tg.User); ok {
+			users[user.ID] = user
+		}
+	}
+	var out []string
+	for _, p := range part.Participants {
+		var uid int64
+		role := "admin"
+		switch v := p.(type) {
+		case *tg.ChannelParticipantCreator:
+			uid, role = v.UserID, "creator"
+		case *tg.ChannelParticipantAdmin:
+			uid = v.UserID
+		default:
+			continue
+		}
+		name := ""
+		if u := users[uid]; u != nil {
+			name = strings.TrimSpace(u.FirstName + " " + u.LastName)
+			if u.Username != "" {
+				name += " @" + u.Username
+			}
+			if u.Bot {
+				name += " [bot]"
+			}
+		}
+		out = append(out, fmt.Sprintf("%d %s %s", uid, role, name))
+	}
+	return out, nil
+}
+
+// CallbackAnswer is a bot's answer to an inline-button press: an
+// optional toast/alert message and an optional URL to open.
+type CallbackAnswer struct {
+	Alert     bool   `json:"alert"`
+	Message   string `json:"message,omitempty"`
+	URL       string `json:"url,omitempty"`
+	CacheTime int    `json:"cache_time,omitempty"`
+	NativeUI  bool   `json:"native_ui,omitempty"`
+}
+
+// callbackAnswerFromTG converts the MTProto callback answer into the
+// JSON-friendly CallbackAnswer.
+func callbackAnswerFromTG(res *tg.MessagesBotCallbackAnswer) *CallbackAnswer {
+	if res == nil {
+		return &CallbackAnswer{}
+	}
+	return &CallbackAnswer{
+		Alert:     res.Alert,
+		Message:   res.Message,
+		URL:       res.URL,
+		CacheTime: res.CacheTime,
+		NativeUI:  res.NativeUI,
+	}
+}
+
+// DecodeCallbackData turns a button's callback data as given by a
+// caller — base64 (Button.DataBase64, exact bytes) or plain text
+// (Button.DataText) — back into the raw bytes ClickCallback sends.
+// Exactly one of the two must be set.
+func DecodeCallbackData(dataBase64, dataText string) ([]byte, error) {
+	dataBase64 = strings.TrimSpace(dataBase64)
+	if dataBase64 != "" && dataText != "" {
+		return nil, fmt.Errorf("give only one of data_base64 and data_text")
+	}
+	if dataBase64 != "" {
+		data, err := base64.StdEncoding.DecodeString(dataBase64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid data_base64: %w", err)
+		}
+		if len(data) == 0 {
+			return nil, fmt.Errorf("callback data is empty")
+		}
+		return data, nil
+	}
+	if dataText != "" {
+		return []byte(dataText), nil
+	}
+	return nil, fmt.Errorf("callback data is required (data_base64 or data_text)")
+}
+
+// ClickCallback presses an inline callback button on a bot message:
+// it sends the button's exact callback data (as carried in
+// Button.DataBase64 from a read/export) for message msgID in the given
+// chat and returns the bot's answer. The bot's follow-up, if any,
+// arrives as a new or edited message in the chat.
+func (c *Client) ClickCallback(ctx context.Context, peer string, msgID int, data []byte) (*CallbackAnswer, error) {
+	if msgID <= 0 {
+		return nil, fmt.Errorf("message ID must be positive")
+	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("callback data is empty")
+	}
+	inputPeer, err := c.ResolvePeer(ctx, peer)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.api.MessagesGetBotCallbackAnswer(ctx, &tg.MessagesGetBotCallbackAnswerRequest{
+		Peer:  inputPeer,
+		MsgID: msgID,
+		Data:  data,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return callbackAnswerFromTG(res), nil
 }
 
 // chatInfo returns a chat's dialog ID and title.
