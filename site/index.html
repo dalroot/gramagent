@@ -313,6 +313,8 @@ html[data-theme="light"] #robotCloud{opacity:.95}
 [dir="rtl"] .sticker.s-b{right:auto;left:2%}
 [dir="rtl"] .sticker.s-d{right:auto;left:3%}
 [dir="rtl"] .sticker.s-a{left:34%}
+.chip img.mono-ic{filter:invert(1)}
+html[data-theme="light"] .chip img.mono-ic{filter:none}
 </style>
 </head>
 <body>
@@ -475,16 +477,16 @@ const seq=words.map(w=>`<span>${w} <i>✈</i></span>`).join('');
 document.getElementById('mq').innerHTML=seq+seq;
 
 const AGENTS=[
- {n:'Claude',img:'assets/agents/claude.svg'},
- {n:'Codex',m:'CX'},
- {n:'Antigravity',m:'AG'},
- {n:'Gemini',img:'assets/agents/googlegemini.svg'},
- {n:'Grok',m:'GK'},
- {n:'Perplexity',img:'assets/agents/perplexity.svg'},
- {n:'Copilot',img:'assets/agents/githubcopilot.svg'},
- {n:'Cursor',img:'assets/agents/cursor.svg'},
- {n:'Windsurf',img:'assets/agents/windsurf.svg'},
- {n:'Muse',m:'MU'}
+ {n:'Claude',img:'assets/agents-lobe/claude.svg'},
+ {n:'Codex',img:'assets/agents-lobe/openai.svg',mono:1},
+ {n:'Antigravity',img:'assets/agents-lobe/antigravity.svg'},
+ {n:'Gemini',img:'assets/agents-lobe/gemini.svg'},
+ {n:'Grok',img:'assets/agents-lobe/grok.svg',mono:1},
+ {n:'Perplexity',img:'assets/agents-lobe/perplexity.svg'},
+ {n:'Copilot',img:'assets/agents-lobe/copilot.svg'},
+ {n:'Cursor',img:'assets/agents-lobe/cursor.svg'},
+ {n:'Windsurf',img:'assets/agents-lobe/windsurf.svg',mono:1},
+ {n:'Muse',img:'assets/agents-lobe/metaai.svg'}
 ];
 const chipsEl=document.getElementById('chips'), termBody=document.getElementById('termBody'), termTitle=document.getElementById('termTitle');
 let current=AGENTS[0], typeTimer=null;
@@ -496,7 +498,7 @@ function typeInto(el,text){
 }
 AGENTS.forEach((a,i)=>{
   const b=document.createElement('button'); b.className='chip'+(i===0?' on':'');
-  b.innerHTML=(a.img?`<img src="${a.img}" alt="">`:`<span class="mono-av">${a.m}</span>`)+a.n;
+  b.innerHTML=(a.img?`<img src="${a.img}" alt=""${a.mono?' class="mono-ic"':''}>`:`<span class="mono-av">${a.m}</span>`)+a.n;
   b.addEventListener('click',()=>{document.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));b.classList.add('on');current=a;termTitle.textContent='setup — '+a.n;typeInto(termBody,promptFor(a));});
   chipsEl.appendChild(b);
 });
