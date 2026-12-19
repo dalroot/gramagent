@@ -297,6 +297,22 @@ html[data-theme="light"] #robotCloud{opacity:.95}
 @keyframes dwig{0%,100%{transform:rotate(0)}25%{transform:rotate(-5deg)}75%{transform:rotate(5deg)}}
 #duckStage.sleeping{animation:dsleep 4s ease-in-out infinite}
 @keyframes dsleep{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(2px) rotate(1deg)}}
+
+/* ---------- v10: i18n / RTL ---------- */
+#langBtn{cursor:pointer}
+[dir="rtl"] body{font-family:'Vazirmatn','Inter',system-ui,sans-serif}
+[dir="rtl"] .sub,[dir="rtl"] .card p,[dir="rtl"] .tg-news-item,[dir="rtl"] .faq details,[dir="rtl"] .step{text-align:right}
+[dir="rtl"] .hero-grid{text-align:right}
+[dir="rtl"] .hero-grid .cta-row,[dir="rtl"] .hero-grid .badges{justify-content:flex-start}
+[dir="rtl"] .marquee,[dir="rtl"] .term,[dir="rtl"] .phone,[dir="rtl"] code,[dir="rtl"] .prompt-box{direction:ltr}
+[dir="rtl"] .card .tag{right:auto;left:16px}
+[dir="rtl"] .tg-news-item{direction:rtl}
+[dir="rtl"] .tg-news-item p,[dir="rtl"] .tg-news-item h3{text-align:right}
+[dir="rtl"] #bubble{text-align:right}
+[dir="rtl"] .step .num{left:auto;right:18px}
+[dir="rtl"] .sticker.s-b{right:auto;left:2%}
+[dir="rtl"] .sticker.s-d{right:auto;left:3%}
+[dir="rtl"] .sticker.s-a{left:34%}
 </style>
 </head>
 <body>
@@ -311,6 +327,7 @@ html[data-theme="light"] #robotCloud{opacity:.95}
     <div class="nav-links">
       <a href="#agents">Agents</a><a href="#features">Features</a><a href="#how">How it works</a><a href="#faq">FAQ</a>
     </div>
+    <button class="theme-btn" id="langBtn" type="button">فارسی</button>
     <button class="theme-btn" id="themeBtn" aria-label="Toggle theme"><span id="themeIcon">☀️</span><span id="themeLbl">Light</span></button>
   </div>
 </nav>
@@ -513,7 +530,7 @@ let cur='idle', bubbleT=null, poseT=null, sleepT=null, clicks=0, sleeping=false;
 function pose(p,hold=0){ if(p===cur&&!hold) return; imgs[cur].classList.remove('on'); imgs[p].classList.add('on'); cur=p;
   clearTimeout(poseT); if(hold) poseT=setTimeout(()=>pose(base()),hold); }
 function base(){ return document.documentElement.dataset.theme==='light' ? 'cool' : 'idle'; }
-function say(t,ms=3400){ bubble.textContent=t; bubble.classList.add('show'); clearTimeout(bubbleT); bubbleT=setTimeout(()=>bubble.classList.remove('show'),ms); }
+function say(t,ms=3400){ bubble.textContent=(window.__agT?window.__agT(t):t); bubble.classList.add('show'); clearTimeout(bubbleT); bubbleT=setTimeout(()=>bubble.classList.remove('show'),ms); }
 function hop(){ stage.classList.remove('hop'); void stage.offsetWidth; stage.classList.add('hop'); }
 function wiggle(){ stage.classList.remove('wiggle'); void stage.offsetWidth; stage.classList.add('wiggle'); }
 imgs.idle.classList.add('on');
@@ -550,6 +567,76 @@ if(document.documentElement.dataset.theme==='light') pose('cool');
 const idleLines=["Still here. Watching the packets.","MTProto layer 236, feeling fresh.","Your agent could be reading chats right now…","Psst — the GitHub star button is friendly."];
 setInterval(()=>{ if(!sleeping&&!bubble.classList.contains('show')&&Math.random()<.6){ pose(Math.random()<.5?'think':'wave',2000); say(idleLines[Math.floor(Math.random()*idleLines.length)],3600); } },17000);
 setTimeout(()=>{ pose('wave',1800); say("Hi! I'm the AgentGram duck. Click me! ✈️"); },1400);
+})();
+</script>
+
+<script>
+(function(){
+const FA={
+"Agents":"ایجنت‌ها","Features":"ویژگی‌ها","How it works":"چطور کار می‌کند","FAQ":"پرسش‌های متداول","Light":"روشن","Dark":"تیره",
+"MTProto · Layer 236":"MTProto · لایهٔ ۲۳۶","✈️ Real user account":"✈️ حساب واقعی کاربر","⚡ Local API + CLI":"⚡ API محلی + CLI","🔒 You stay in control":"🔒 کنترل دست توست",
+"Your AI agent,":"ایجنت هوش مصنوعی تو،","now on":"حالا در","Telegram":"تلگرام",
+"AgentGram is an unofficial, open-source Telegram client built for AI agents — a real user account over MTProto with a local HTTP API and CLI. Built for agents, controlled by you.":"ایجنت‌گرام یک کلاینت غیررسمی و متن‌باز تلگرام برای ایجنت‌های هوش مصنوعی است؛ یک حساب واقعی کاربر روی MTProto با API محلی و CLI. ساخته‌شده برای ایجنت‌ها، تحت کنترل تو.",
+"✈️ Bring your agent":"✈️ ایجنتت را بیاور","View on GitHub":"مشاهده در گیت‌هاب","Version":"نسخه","single binary":"تک‌فایل اجرایی","Unofficial":"غیررسمی","& open source":"و متن‌باز","Business features":"قابلیت بیزینس",
+"agent online":"ایجنت آنلاین است","Summarize today's support chats":"چت‌های پشتیبانی امروز را خلاصه کن","Done ✓ 3 chats need replies. Drafts ready for your approval.":"تمام شد ✓ سه چت نیاز به پاسخ دارند. پیش‌نویس‌ها برای تأیید تو آماده‌اند.","Send the first one":"اولی را بفرست","Sent ✈️ Receipt saved. Anything else, boss?":"فرستاده شد ✈️ رسید ذخیره شد. کار دیگری هست رئیس؟","Business features armed. Rate limits respected.":"قابلیت‌های بیزینس فعال‌اند. محدودیت‌ها رعایت می‌شوند.",
+"Bring your agent":"ایجنتت را بیاور","One prompt. Any agent.":"یک پرامپت. هر ایجنتی.","Pick your agent and copy a ready-to-paste setup prompt. Your agent installs AgentGram, logs in with your account, and starts working — with your consent, on your machine.":"ایجنتت را انتخاب کن و پرامپت آمادهٔ راه‌اندازی را کپی کن. ایجنتت ایجنت‌گرام را نصب می‌کند، با حساب تو وارد می‌شود و شروع به کار می‌کند؛ با رضایت تو، روی دستگاه خودت.",
+"setup — your agent":"راه‌اندازی — ایجنت تو","Copy":"کپی","Copied ✓":"کپی شد ✓",
+"Why AgentGram":"چرا ایجنت‌گرام","A real Telegram client,":"یک کلاینت واقعی تلگرام،","shaped for agents":"ساخته‌شده برای ایجنت‌ها","Not a bot wrapper. Not a web scraper. A native MTProto client your agent drives like a first-class user — with guardrails you set.":"نه پوشش ربات، نه اسکرپر وب. یک کلاینت بومی MTProto که ایجنتت مثل یک کاربر درجه‌یک با آن کار می‌کند؛ با چارچوب‌هایی که تو تعیین می‌کنی.",
+"Core":"هسته","Agent-first by design":"ایجنت‌محور از پایه","Every capability is exposed as a clean local HTTP API and CLI command, so any agent framework can read, send, search and organize without touching a GUI.":"هر قابلیت به‌صورت یک API محلی تمیز و دستور CLI در دسترس است تا هر فریم‌ورک ایجنتی بدون دست‌زدن به رابط گرافیکی بخواند، بفرستد، جست‌وجو و سازمان‌دهی کند.",
+"Native":"بومی","One binary, zero fuss":"یک فایل اجرایی، بدون دردسر","A single static Go binary. No runtime, no browser farm, no fragile web session. Download, run, log in once — the session persists.":"یک باینری ثابت Go. بدون ران‌تایم، بدون مزرعهٔ مرورگر، بدون نشست شکنندهٔ وب. دانلود کن، اجرا کن، یک بار وارد شو؛ نشست می‌ماند.",
+"Scale":"مقیاس","Multi-account fleet":"ناوگان چندحسابی","Run several accounts side by side — personal, support, community — each with its own session, proxy and rate limits.":"چند حساب را کنار هم اجرا کن؛ شخصی، پشتیبانی، کامیونیتی؛ هرکدام با نشست، پروکسی و محدودیت خودش.",
+"Media":"رسانه","Full media pipeline":"خط لولهٔ کامل رسانه","Photos, voice notes, files, albums and rich formatting. Your agent sends media the way a human would — because the client is real.":"عکس، پیام صوتی، فایل، آلبوم و قالب‌بندی غنی. ایجنتت رسانه را مثل انسان می‌فرستد؛ چون کلاینت واقعی است.",
+"Business":"بیزینس","Telegram Business, complete":"تلگرام بیزینس، کامل","All 36 official Business and bot-automation capabilities: opening hours, quick replies, greeting & away messages, connected bots and more.":"هر ۳۶ قابلیت رسمی بیزینس و اتوماسیون ربات: ساعات کاری، پاسخ‌های سریع، پیام خوش‌آمد و غیبت، ربات‌های متصل و بیشتر.",
+"Safety":"امنیت","Secure by default":"امن به‌صورت پیش‌فرض","Built-in rate limiting respects Telegram's flood rules, sessions can be encrypted at rest, and nothing runs without your account and consent.":"محدودکنندهٔ داخلی نرخ، قوانین فلاد تلگرام را رعایت می‌کند، نشست‌ها قابل رمزنگاری‌اند و هیچ‌چیز بدون حساب و رضایت تو اجرا نمی‌شود.",
+"Business capabilities":"قابلیت بیزینس","MTProto layer":"لایهٔ MTProto","Agents supported":"ایجنت پشتیبانی‌شده","Binary to install":"فایل اجرایی برای نصب",
+"From zero to agent":"از صفر تا ایجنت","in three steps":"در سه قدم","No Telegram API keys to register, no bot tokens to babysit. Your agent works with your real account, the way you do.":"نه کلید API تلگرام برای ثبت، نه توکن ربات برای نگه‌داری. ایجنتت با حساب واقعی تو کار می‌کند، مثل خودت.",
+"Install the binary":"باینری را نصب کن","One command fetches AgentGram for your platform. It checks its own prerequisites and tells you exactly what it needs.":"یک دستور، ایجنت‌گرام را برای پلتفرم تو می‌گیرد. پیش‌نیازهایش را خودش بررسی می‌کند و دقیق می‌گوید چه لازم دارد.",
+"Log in once":"یک بار وارد شو","Scan a QR code from Telegram's Devices screen — the same way you link Telegram Desktop. Your session stays on your machine.":"کد QR را از صفحهٔ دستگاه‌های تلگرام اسکن کن؛ همان‌طور که تلگرام دسکتاپ را وصل می‌کنی. نشستت روی دستگاه خودت می‌ماند.",
+"Point your agent at it":"ایجنتت را به آن وصل کن","Your agent talks to the local API or CLI: read chats, reply, search history, manage channels. You approve what matters.":"ایجنتت با API محلی یا CLI صحبت می‌کند: خواندن چت، پاسخ، جست‌وجوی تاریخچه، مدیریت کانال. چیزهای مهم را تو تأیید می‌کنی.",
+"Brand":"برند","One brand, three marks":"یک برند، سه نشان","Simple, bold, unmistakable — the AgentGram plane in every size.":"ساده، جسور، غیرقابل اشتباه؛ هواپیمای ایجنت‌گرام در هر اندازه‌ای.",
+"AG letters":"حروف AG","favicon & tiny sizes":"فاوآیکون و اندازه‌های ریز","A-in-G arc":"قوس A در G","stickers & loading":"استیکر و بارگذاری","Plane + AG":"هواپیما + AG","README & splash":"README و اسپلش",
+"Questions, answered":"پرسش‌ها، پاسخ‌داده‌شده","Straight answers about what AgentGram is — and is not.":"پاسخ‌های صریح دربارهٔ اینکه ایجنت‌گرام چیست و چه نیست.",
+"Is AgentGram official?":"آیا ایجنت‌گرام رسمی است؟","No. AgentGram is an unofficial, open-source client. It connects through Telegram's public MTProto protocol, the same way other third-party clients do, and it follows Telegram's API terms — including user consent and no training on your data.":"نه. ایجنت‌گرام یک کلاینت غیررسمی و متن‌باز است. از پروتکل عمومی MTProto تلگرام وصل می‌شود، مثل بقیهٔ کلاینت‌های شخص ثالث، و شرایط API تلگرام را رعایت می‌کند؛ از جمله رضایت کاربر و آموزش‌ندادن روی داده‌های تو.",
+"Is this a bot?":"آیا این یک ربات است؟","No. Bots are limited accounts with a BotFather token. AgentGram logs in as a real user account — yours — so your agent can do everything you can do in Telegram, including joining groups, reading history and managing channels.":"نه. ربات‌ها حساب‌های محدود با توکن بات‌فادرند. ایجنت‌گرام به‌عنوان یک حساب واقعی کاربر وارد می‌شود؛ حساب تو؛ پس ایجنتت هر کاری را که تو در تلگرام می‌کنی می‌تواند بکند، از پیوستن به گروه تا خواندن تاریخچه و مدیریت کانال.",
+"Will my account get banned?":"حسابم بن می‌شود؟","AgentGram is built to behave: it spaces writes, honors FLOOD_WAIT, and never retries through peer-flood limits. Abuse gets accounts limited on any client; respectful, consented use is the design center here.":"ایجنت‌گرام برای رفتار درست ساخته شده: نوشتن‌ها را فاصله می‌دهد، به FLOOD_WAIT احترام می‌گذارد و از محدودیت فلاد رد نمی‌شود. سوءاستفاده در هر کلاینتی حساب را محدود می‌کند؛ استفادهٔ محترمانه و با رضایت، مرکز طراحی اینجاست.",
+"Which agents can use it?":"کدام ایجنت‌ها می‌توانند استفاده کنند؟","Any agent that can run shell commands or call a local HTTP API — Claude, Codex, Gemini, Copilot, Cursor and friends. Pick yours above and copy the setup prompt.":"هر ایجنتی که بتواند دستور شل اجرا کند یا API محلی صدا بزند؛ کلود، کودکس، جمنای، کوپایلوت، کرسر و دوستانشان. ایجنتت را بالا انتخاب کن و پرامپت راه‌اندازی را کپی کن.",
+"Where does my data live?":"داده‌هایم کجا می‌مانند؟","On your machine. Sessions and caches are local files you control; the API binds to localhost with a token. Nothing is sent to us — there is no \"us\" server.":"روی دستگاه خودت. نشست‌ها و کش‌ها فایل‌های محلی تحت کنترل تو هستند؛ API با توکن به لوکال‌هاست وصل است. هیچ‌چیز برای ما فرستاده نمی‌شود؛ اصلاً سرور «ما» وجود ندارد.",
+"Recent news":"اخبار اخیر","Fresh from the hangar":"تازه از آشیانه","Releases and milestones, the AgentGram way.":"انتشارها و نقاط عطف، به سبک ایجنت‌گرام.",
+"AgentGram launches: a Telegram client for AI agents":"ایجنت‌گرام راه افتاد: کلاینت تلگرام برای ایجنت‌های هوش مصنوعی","Real MTProto account, local API and CLI, 36/36 Business coverage and a rate limiter that respects Telegram's rules. Dev build 0.1.0 is out.":"حساب واقعی MTProto، API محلی و CLI، پوشش ۳۶ از ۳۶ بیزینس و محدودکننده‌ای که قوانین تلگرام را رعایت می‌کند. نسخهٔ توسعهٔ ۰٫۱٫۰ بیرون آمد.",
+"Dec 19, 2026":"۱۹ دسامبر ۲۰۲۶","One-prompt setups for 10 AI agents":"راه‌اندازی تک‌پرامپتی برای ۱۰ ایجنت هوش مصنوعی","Claude, Codex, Gemini, Copilot, Cursor and friends: pick your agent above and copy a ready-to-paste setup prompt.":"کلود، کودکس، جمنای، کوپایلوت، کرسر و دوستانشان: ایجنتت را بالا انتخاب کن و پرامپت آمادهٔ راه‌اندازی را کپی کن.",
+"Telegram Business, complete: 36 of 36":"تلگرام بیزینس، کامل: ۳۶ از ۳۶","Opening hours, quick replies, greeting and away messages, connected bots with all 14 rights — implemented and tested.":"ساعات کاری، پاسخ‌های سریع، پیام خوش‌آمد و غیبت، ربات‌های متصل با هر ۱۴ حق؛ پیاده‌سازی و تست‌شده.",
+"Secure by default, rate limits respected":"امن به‌صورت پیش‌فرض، با رعایت محدودیت‌ها","Built-in flood protection, encrypted sessions at rest, and nothing runs without your account and consent.":"محافظت داخلی از فلاد، نشست‌های رمزنگاری‌شده و هیچ‌چیز بدون حساب و رضایت تو اجرا نمی‌شود.",
+"Give your agent a Telegram account":"به ایجنتت یک حساب تلگرام بده","Open source, one binary, real MTProto. Star the repo, run the installer, and watch your agent show up in your chats.":"متن‌باز، یک فایل اجرایی، MTProto واقعی. به ریپو ستاره بده، نصاب را اجرا کن و ببین ایجنتت در چت‌هایت ظاهر می‌شود.",
+"Get AgentGram on GitHub":"ایجنت‌گرام را از گیت‌هاب بگیر",
+"AgentGram — unofficial, open source, MTProto-native. Built for agents, controlled by you.":"ایجنت‌گرام؛ غیررسمی، متن‌باز، بومی MTProto. ساخته‌شده برای ایجنت‌ها، تحت کنترل تو.","Not affiliated with Telegram. Your account, your consent, your machine.":"وابسته به تلگرام نیست. حساب تو، رضایت تو، دستگاه تو.",
+"MTProto native":"بومی MTProto","Real user account":"حساب واقعی کاربر","Local HTTP API":"API محلی HTTP","CLI first":"CLI در اولویت","Multi-account":"چندحسابی","Rate-limit safe":"امن در محدودیت نرخ","Open source":"متن‌باز","Business 36/36":"بیزینس ۳۶ از ۳۶",
+"Hi! I'm the AgentGram duck. Click me! ✈️":"سلام! من اردک ایجنت‌گرامم. روی من کلیک کن! ✈️","I'm up! I'm up! ✈️":"بیدارم! بیدارم! ✈️","Wheee! Okay, dizzy now 😵‍💫":"وای! خب، سرم گیج رفت 😵‍💫","Hmm… great question. The answer is AgentGram.":"هوم… سؤال خوبی است. جوابش ایجنت‌گرام است.",
+"Hey! That tickles ✈️":"هی! قلقلکم می‌آید ✈️","Boop received. Logged.":"بوپ رسید. ثبت شد.","I run on Go and good vibes.":"با Go و حس خوب کار می‌کنم.","Careful, I'm 36/36 Business-ready.":"مواظب باش، من ۳۶ از ۳۶ آمادهٔ بیزینسم.","Want me on your Telegram? Pick an agent above!":"من را در تلگرامت می‌خواهی؟ بالا یک ایجنت انتخاب کن!",
+"Pick your agent — I'll write the prompt!":"ایجنتت را انتخاب کن؛ پرامپتش را من می‌نویسم!","Claude, Codex, Gemini… I speak all of them.":"کلود، کودکس، جمنای… با همه‌شان حرف می‌زنم.","36 Business features. I counted twice.":"۳۶ قابلیت بیزینس. دوبار شمردم.","One binary. Zero drama.":"یک فایل اجرایی. بدون دردسر.","Three steps. Even I can do it.":"سه قدم. حتی من هم می‌توانم.","Scan the QR, I'll handle the rest.":"QR را اسکن کن، بقیه‌اش با من.","Questions? I have answers.":"سؤال داری؟ جواب دارم.","Unofficial, but very well-behaved.":"غیررسمی‌ام، ولی خیلی خوش‌رفتار.","Fresh news! I made the headlines.":"خبر تازه! تیتر شدم.",
+"Light mode. Sunglasses on 😎":"تم روشن. عینک آفتابی زده شد 😎","Back to the night shift 🌙":"برگشتم به شیفت شب 🌙",
+"Still here. Watching the packets.":"هنوز اینجام. پکت‌ها را می‌پایم.","MTProto layer 236, feeling fresh.":"لایهٔ ۲۳۶ MTProto، سرحالم.","Your agent could be reading chats right now…":"ایجنتت همین حالا می‌توانست در حال خواندن چت‌ها باشد…","Psst — the GitHub star button is friendly.":"هی؛ دکمهٔ ستارهٔ گیت‌هاب دوستانه است."
+};
+const orig=new Map();
+let lang=localStorage.getItem('ag-lang')||'en';
+function apply(l){
+  lang=l; localStorage.setItem('ag-lang',l);
+  document.documentElement.lang = l==='fa' ? 'fa' : 'en';
+  document.documentElement.dir = l==='fa' ? 'rtl' : 'ltr';
+  document.getElementById('langBtn').textContent = l==='fa' ? 'English' : 'فارسی';
+  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  const nodes=[]; while(walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach(n=>{
+    if(n.parentElement && (n.parentElement.closest('script')||n.parentElement.closest('#termText'))) return;
+    if(!orig.has(n)) orig.set(n,n.nodeValue);
+    const raw=orig.get(n); const key=raw.trim().replace(/\s+/g,' ');
+    if(l==='fa' && FA[key]) n.nodeValue=raw.replace(key,FA[key]);
+    else n.nodeValue=raw;
+  });
+  document.title = l==='fa' ? 'ایجنت‌گرام — کلاینت تلگرام برای ایجنت‌های هوش مصنوعی' : 'AgentGram — The Telegram client for AI agents';
+}
+window.__agT=s=> lang==='fa' && FA[s] ? FA[s] : s;
+document.getElementById('langBtn').addEventListener('click',()=>apply(lang==='fa'?'en':'fa'));
+if(lang==='fa') apply('fa');
 })();
 </script>
 </body>
