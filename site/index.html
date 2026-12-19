@@ -283,6 +283,20 @@ html[data-theme="light"] #robotCloud{opacity:.95}
 .sticker.s-c{bottom:5%;left:2%}
 .sticker.s-d{bottom:3%;right:3%}
 .sticker.s-c{left:36%;bottom:4%}
+
+/* ---------- v9: living duck companion ---------- */
+#robotWrap{pointer-events:none}
+#duckStage{position:absolute;right:0;bottom:0;width:118px;height:118px;pointer-events:auto;cursor:pointer;will-change:transform}
+#duckStage img{position:absolute;inset:0;width:118px;height:118px;object-fit:contain;opacity:0;transition:opacity .28s ease;filter:drop-shadow(0 12px 16px rgba(0,0,0,.4));animation:none!important}
+#duckStage img.on{opacity:1}
+#duckStage.breathe{animation:dbreathe 3.2s ease-in-out infinite}
+@keyframes dbreathe{0%,100%{transform:translateY(0) scale(1,1)}50%{transform:translateY(-4px) scale(1.01,.99)}}
+#duckStage.hop{animation:dhop .6s cubic-bezier(.3,1.8,.4,1)}
+@keyframes dhop{0%{transform:translateY(0) scale(1.06,.9)}45%{transform:translateY(-26px) scale(.97,1.05)}100%{transform:translateY(0) scale(1,1)}}
+#duckStage.wiggle{animation:dwig .5s ease-in-out 3}
+@keyframes dwig{0%,100%{transform:rotate(0)}25%{transform:rotate(-5deg)}75%{transform:rotate(5deg)}}
+#duckStage.sleeping{animation:dsleep 4s ease-in-out infinite}
+@keyframes dsleep{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(2px) rotate(1deg)}}
 </style>
 </head>
 <body>
@@ -489,43 +503,53 @@ addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(p
 <div id="robotWrap" aria-hidden="true">
   <div id="bubble"></div>
   <div id="robotCloud"></div>
-  <img id="robotDuck" src="assets/mascots/agent.webp" alt="AgentGram duck companion">
+  <div id="duckStage" class="breathe"><img data-pose="idle" src="assets/duck/idle.webp" alt=""><img data-pose="wave" src="assets/duck/wave.webp" alt=""><img data-pose="jump" src="assets/duck/jump.webp" alt=""><img data-pose="sleep" src="assets/duck/sleep.webp" alt=""><img data-pose="cool" src="assets/duck/cool.webp" alt=""><img data-pose="think" src="assets/duck/think.webp" alt=""></div>
 </div>
 <script>
 (function(){
-const robot=document.getElementById('robot'), bubble=document.getElementById('bubble');
-const eyeL=robot.querySelector('.eyeL'), eyeR=robot.querySelector('.eyeR'), mouth=robot.querySelector('.mouth');
-let bubbleT=null, idleT=null, clicks=0;
-function say(text,ms=3200){bubble.textContent=text;bubble.classList.add('show');clearTimeout(bubbleT);bubbleT=setTimeout(()=>bubble.classList.remove('show'),ms)}
-function act(cls,ms){robot.classList.add(cls);setTimeout(()=>robot.classList.remove(cls),ms)}
-function setMouth(d){mouth.setAttribute('d',d)}
-const SMILE='M52 61 Q59 66 66 61', WOW='M54 60 Q59 68 64 60', FLAT='M52 62 L66 62';
-/* blink */
-setInterval(()=>{if(Math.random()<.75){robot.classList.add('blink');setTimeout(()=>robot.classList.remove('blink'),140)}},2600);
-/* eyes follow cursor */
-addEventListener('pointermove',e=>{const r=robot.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
- const dx=Math.max(-3,Math.min(3,(e.clientX-cx)/60)),dy=Math.max(-2.4,Math.min(2.4,(e.clientY-cy)/60));
- eyeL.style.transform=`translate(${dx}px,${dy}px)`;eyeR.style.transform=`translate(${dx}px,${dy}px)`},{passive:true});
-/* click reactions */
-const clickLines=["Hey! That tickles ✈️","Boop received. Logged.","I run on Go and good vibes.","Careful, I'm 36/36 Business-ready.","Want me on your Telegram? Pick an agent above!"];
-robot.addEventListener('click',()=>{clicks++;act('jump',680);setMouth(WOW);setTimeout(()=>setMouth(SMILE),700);
- if(clicks%5===0){act('spin',820);say("Okay okay, dizzy now 😵‍💫")}else say(clickLines[Math.floor(Math.random()*clickLines.length)])});
-/* scroll reactions per section */
-const lines={agents:["Pick your agent — I'll write the prompt!","Claude, Codex, Gemini… I speak all of them."],features:["36 Business features. I counted twice.","One binary. Zero drama."],how:["Three steps. Even I can do it.","Scan the QR, I'll handle the rest."],faq:["Questions? I have answers.","Unofficial, but very well-behaved."]};
+const stage=document.getElementById('duckStage'), bubble=document.getElementById('bubble');
+const imgs={}; stage.querySelectorAll('img').forEach(i=>imgs[i.dataset.pose]=i);
+let cur='idle', bubbleT=null, poseT=null, sleepT=null, clicks=0, sleeping=false;
+function pose(p,hold=0){ if(p===cur&&!hold) return; imgs[cur].classList.remove('on'); imgs[p].classList.add('on'); cur=p;
+  clearTimeout(poseT); if(hold) poseT=setTimeout(()=>pose(base()),hold); }
+function base(){ return document.documentElement.dataset.theme==='light' ? 'cool' : 'idle'; }
+function say(t,ms=3400){ bubble.textContent=t; bubble.classList.add('show'); clearTimeout(bubbleT); bubbleT=setTimeout(()=>bubble.classList.remove('show'),ms); }
+function hop(){ stage.classList.remove('hop'); void stage.offsetWidth; stage.classList.add('hop'); }
+function wiggle(){ stage.classList.remove('wiggle'); void stage.offsetWidth; stage.classList.add('wiggle'); }
+imgs.idle.classList.add('on');
+/* lean toward cursor */
+let tx=0,ty=0,cx=0,cy=0;
+addEventListener('pointermove',e=>{ const r=stage.getBoundingClientRect();
+  tx=Math.max(-14,Math.min(14,(e.clientX-(r.left+r.width/2))/28));
+  ty=Math.max(-8,Math.min(8,(e.clientY-(r.top+r.height/2))/40)); wake(); },{passive:true});
+(function lean(){ cx+=(tx-cx)*.08; cy+=(ty-cy)*.08;
+  stage.style.transform=`translate(${cx}px,${cy}px) rotate(${cx*.35}deg)`; requestAnimationFrame(lean); })();
+/* sleep after inactivity */
+function armSleep(){ clearTimeout(sleepT); sleepT=setTimeout(()=>{ sleeping=true; stage.classList.remove('breathe'); stage.classList.add('sleeping'); pose('sleep'); },20000); }
+function wake(){ if(sleeping){ sleeping=false; stage.classList.remove('sleeping'); stage.classList.add('breathe'); pose(base()); say("I'm up! I'm up! ✈️",2200); } armSleep(); }
+armSleep();
+/* clicks */
+const lines=["Hey! That tickles ✈️","Boop received. Logged.","I run on Go and good vibes.","Careful, I'm 36/36 Business-ready.","Want me on your Telegram? Pick an agent above!"];
+stage.addEventListener('click',()=>{ wake(); clicks++;
+  if(clicks%4===0){ pose('jump',900); hop(); say("Wheee! Okay, dizzy now 😵‍💫"); }
+  else if(clicks%4===2){ pose('think',1800); wiggle(); say("Hmm… great question. The answer is AgentGram."); }
+  else { pose('wave',1500); hop(); say(lines[Math.floor(Math.random()*lines.length)]); } });
+/* sections */
+const secLines={agents:["Pick your agent — I'll write the prompt!","Claude, Codex, Gemini… I speak all of them."],features:["36 Business features. I counted twice.","One binary. Zero drama."],how:["Three steps. Even I can do it.","Scan the QR, I'll handle the rest."],faq:["Questions? I have answers.","Unofficial, but very well-behaved."],news:["Fresh news! I made the headlines."]};
 let lastSec='';
-const sio=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting&&en.target.id&&en.target.id!==lastSec){lastSec=en.target.id;const L=lines[en.target.id];if(L){say(L[Math.floor(Math.random()*L.length)]);act('wave',1600)}}})},{threshold:.35});
+const sio=new IntersectionObserver(es=>{es.forEach(en=>{ if(en.isIntersecting&&en.target.id&&en.target.id!==lastSec){ lastSec=en.target.id; const L=secLines[en.target.id]; if(L&&!sleeping){ pose('wave',1600); say(L[Math.floor(Math.random()*L.length)]); } } })},{threshold:.35});
 document.querySelectorAll('section[id]').forEach(s=>sio.observe(s));
-/* agent chips */
-document.getElementById('chips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;act('excited',900);act('jump',680);say(c.textContent.trim()+" — great pick! Prompt's ready ✈️")});
+/* chips */
+const chips=document.getElementById('chips');
+if(chips) chips.addEventListener('click',e=>{ const c=e.target.closest('.chip'); if(!c)return; wake(); pose('jump',1000); hop(); say(c.textContent.trim()+" — great pick! Prompt's ready ✈️"); });
 /* theme */
-document.getElementById('themeBtn').addEventListener('click',()=>{const light=document.documentElement.dataset.theme==='light';
- if(light){robot.classList.add('cool');say("Light mode. Clouds are my chair now ☁️")}else{robot.classList.remove('cool');say("Back to the night shift 🌙")}});
-if(document.documentElement.dataset.theme==='light')robot.classList.add('cool');
+document.getElementById('themeBtn').addEventListener('click',()=>{ const light=document.documentElement.dataset.theme==='light';
+  pose(light?'cool':'idle'); say(light?"Light mode. Sunglasses on 😎":"Back to the night shift 🌙"); });
+if(document.documentElement.dataset.theme==='light') pose('cool');
 /* idle chatter */
-const idle=["Still here. Watching the packets.","MTProto layer 236, feeling fresh.","Your agent could be reading chats right now…","Psst — the GitHub star button is friendly."];
-function idleLoop(){idleT=setTimeout(()=>{if(!bubble.classList.contains('show'))say(idle[Math.floor(Math.random()*idle.length)],3600);idleLoop()},16000)}
-setTimeout(()=>{say("Hi! I'm AG-1, your AgentGram buddy ✈️");act('wave',1600)},1400);
-idleLoop();
+const idleLines=["Still here. Watching the packets.","MTProto layer 236, feeling fresh.","Your agent could be reading chats right now…","Psst — the GitHub star button is friendly."];
+setInterval(()=>{ if(!sleeping&&!bubble.classList.contains('show')&&Math.random()<.6){ pose(Math.random()<.5?'think':'wave',2000); say(idleLines[Math.floor(Math.random()*idleLines.length)],3600); } },17000);
+setTimeout(()=>{ pose('wave',1800); say("Hi! I'm the AgentGram duck. Click me! ✈️"); },1400);
 })();
 </script>
 </body>
