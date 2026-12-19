@@ -236,6 +236,53 @@ html[data-theme="light"] #robotCloud{opacity:.95}
 .card:hover .mascot-img{transform:scale(1.09) rotate(-2deg)}
 .card:nth-child(2) .mascot-img{animation-delay:.7s}.card:nth-child(3) .mascot-img{animation-delay:1.4s}
 .card:nth-child(4) .mascot-img{animation-delay:2.1s}.card:nth-child(5) .mascot-img{animation-delay:2.8s}.card:nth-child(6) .mascot-img{animation-delay:3.5s}
+
+/* ---------- v8 fixes ---------- */
+.sticker.s1{top:6%;left:2%}
+.sticker.s2{top:34%;right:1%}
+.sticker.s3{bottom:16%;left:3%}
+.sticker.s4{bottom:8%;right:4%}
+@media(max-width:860px){.sticker{display:none}}
+.mascot-img{animation:none}
+.m-anim{animation:mfloat 3.4s ease-in-out infinite}
+@keyframes mfloat{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-9px) rotate(-1.5deg)}}
+.m-run{animation:mrun .55s ease-in-out infinite}
+@keyframes mrun{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-7px) rotate(2deg)}}
+.m-wave{animation:mwave 2.6s ease-in-out infinite}
+@keyframes mwave{0%,100%{transform:rotate(0)}25%{transform:rotate(-3.5deg)}75%{transform:rotate(3.5deg)}}
+.m-type{animation:mtype2 1.1s ease-in-out infinite}
+@keyframes mtype2{0%,100%{transform:translateY(0)}50%{transform:translateY(3px)}}
+.m-nod{animation:mnod 2.2s ease-in-out infinite}
+@keyframes mnod{0%,100%{transform:rotate(0) translateY(0)}50%{transform:rotate(2deg) translateY(-4px)}}
+.m-lift{animation:mlift2 1.8s ease-in-out infinite}
+@keyframes mlift2{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-8px) scaleY(1.03)}}
+#robotWrap img{width:96px;height:96px;object-fit:contain;filter:drop-shadow(0 12px 16px rgba(0,0,0,.4));animation:mfloat 3.4s ease-in-out infinite;transition:transform .3s}
+#robotWrap.jump img{animation:rjump .55s ease}
+#robotWrap.wave img{animation:mwave 1s ease-in-out 2}
+#robotWrap.spin img{animation:rspin .8s ease}
+#robotWrap.excited img{animation:mrun .5s ease-in-out 4}
+.marks-hero{text-align:center}
+.marks-hero img.big{width:150px;height:150px;border-radius:36px;box-shadow:var(--shadow);margin:0 auto 8px;display:block}
+.marks-row{display:flex;gap:18px;justify-content:center;flex-wrap:wrap;margin-top:26px}
+.mark-pill{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px 26px;text-align:center;min-width:190px}
+.mark-pill img{width:74px;height:74px;object-fit:contain;display:block;margin:0 auto 10px}
+.mark-pill b{display:block;font-size:1rem}
+.mark-pill span{color:var(--muted);font-size:.86rem}
+.tg-news{display:grid;grid-template-columns:1fr 1fr;gap:26px;text-align:left}
+@media(max-width:860px){.tg-news{grid-template-columns:1fr}}
+.tg-news-item{display:flex;gap:18px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;align-items:center;transition:transform .2s,box-shadow .2s}
+.tg-news-item:hover{transform:translateY(-4px);box-shadow:var(--shadow)}
+.tg-news-item img{width:118px;height:118px;object-fit:contain;flex:none}
+.tg-news-item h3{font-size:1.05rem;font-weight:800;margin-bottom:5px}
+.tg-news-item p{color:var(--muted);font-size:.92rem}
+.tg-news-date{color:var(--blue);font-weight:700;font-size:.8rem;margin-top:8px}
+
+/* sticker placement fix */
+.sticker.s-a{top:3%;left:40%}
+.sticker.s-b{top:15%;right:2%}
+.sticker.s-c{bottom:5%;left:2%}
+.sticker.s-d{bottom:3%;right:3%}
+.sticker.s-c{left:36%;bottom:4%}
 </style>
 </head>
 <body>
@@ -302,12 +349,12 @@ html[data-theme="light"] #robotCloud{opacity:.95}
   <h2 class="reveal">A real Telegram client,<br>shaped for agents</h2>
   <p class="sub reveal d1">Not a bot wrapper. Not a web scraper. A native MTProto client your agent drives like a first-class user — with guardrails you set.</p>
   <div class="grid">
-    <div class="card reveal"><span class="tag">Core</span><img class="mascot-img" src="assets/mascots/agent.webp" alt="AgentGram duck throwing a paper plane" loading="lazy"><h3>Agent-first by design</h3><p>Every capability is exposed as a clean local HTTP API and CLI command, so any agent framework can read, send, search and organize without touching a GUI.</p></div>
-    <div class="card reveal d1"><span class="tag">Native</span><img class="mascot-img" src="assets/mascots/binary.webp" alt="AgentGram duck running fast with a red scarf" loading="lazy"><h3>One binary, zero fuss</h3><p>A single static Go binary. No runtime, no browser farm, no fragile web session. Download, run, log in once — the session persists.</p></div>
-    <div class="card reveal d2"><span class="tag">Scale</span><img class="mascot-img" src="assets/mascots/multi.webp" alt="AgentGram duck waving beside a baby duck" loading="lazy"><h3>Multi-account fleet</h3><p>Run several accounts side by side — personal, support, community — each with its own session, proxy and rate limits.</p></div>
-    <div class="card reveal"><span class="tag">Media</span><img class="mascot-img" src="assets/mascots/media.webp" alt="AgentGram duck typing on a laptop" loading="lazy"><h3>Full media pipeline</h3><p>Photos, voice notes, files, albums and rich formatting. Your agent sends media the way a human would — because the client is real.</p></div>
-    <div class="card reveal d1"><span class="tag">Business</span><img class="mascot-img" src="assets/mascots/business.webp" alt="AgentGram duck with a business hat and phone" loading="lazy"><h3>Telegram Business, complete</h3><p>All 36 official Business and bot-automation capabilities: opening hours, quick replies, greeting &amp; away messages, connected bots and more.</p></div>
-    <div class="card reveal d2"><span class="tag">Safety</span><img class="mascot-img" src="assets/mascots/secure.webp" alt="AgentGram duck lifting a server" loading="lazy"><h3>Secure by default</h3><p>Built-in rate limiting respects Telegram's flood rules, sessions can be encrypted at rest, and nothing runs without your account and consent.</p></div>
+    <div class="card reveal"><span class="tag">Core</span><img class="mascot-img m-anim" src="assets/mascots/agent.webp" alt="AgentGram duck throwing a paper plane" loading="lazy"><h3>Agent-first by design</h3><p>Every capability is exposed as a clean local HTTP API and CLI command, so any agent framework can read, send, search and organize without touching a GUI.</p></div>
+    <div class="card reveal d1"><span class="tag">Native</span><img class="mascot-img m-run" src="assets/mascots/binary.webp" alt="AgentGram duck running fast with a red scarf" loading="lazy"><h3>One binary, zero fuss</h3><p>A single static Go binary. No runtime, no browser farm, no fragile web session. Download, run, log in once — the session persists.</p></div>
+    <div class="card reveal d2"><span class="tag">Scale</span><img class="mascot-img m-wave" src="assets/mascots/multi.webp" alt="AgentGram duck waving beside a baby duck" loading="lazy"><h3>Multi-account fleet</h3><p>Run several accounts side by side — personal, support, community — each with its own session, proxy and rate limits.</p></div>
+    <div class="card reveal"><span class="tag">Media</span><img class="mascot-img m-type" src="assets/mascots/media.webp" alt="AgentGram duck typing on a laptop" loading="lazy"><h3>Full media pipeline</h3><p>Photos, voice notes, files, albums and rich formatting. Your agent sends media the way a human would — because the client is real.</p></div>
+    <div class="card reveal d1"><span class="tag">Business</span><img class="mascot-img m-nod" src="assets/mascots/business.webp" alt="AgentGram duck with a business hat and phone" loading="lazy"><h3>Telegram Business, complete</h3><p>All 36 official Business and bot-automation capabilities: opening hours, quick replies, greeting &amp; away messages, connected bots and more.</p></div>
+    <div class="card reveal d2"><span class="tag">Safety</span><img class="mascot-img m-lift" src="assets/mascots/secure.webp" alt="AgentGram duck lifting a server" loading="lazy"><h3>Secure by default</h3><p>Built-in rate limiting respects Telegram's flood rules, sessions can be encrypted at rest, and nothing runs without your account and consent.</p></div>
   </div>
 </section>
 
@@ -332,13 +379,16 @@ html[data-theme="light"] #robotCloud{opacity:.95}
 </section>
 
 <section>
-  <p class="kicker reveal">The AG marks</p>
-  <h2 class="reveal">One brand, three marks</h2>
-  <p class="sub reveal d1">The plane flies everywhere; the AG marks cover the small places — favicons, stickers and loading screens.</p>
-  <div class="marks">
-    <div class="mark reveal"><img src="assets/ag-1-letters.webp" alt="AG letters"><h4>AG Letters</h4><p>Favicon &amp; tiny sizes</p></div>
-    <div class="mark reveal d1"><img src="assets/ag-2-arc.webp" alt="A in G arc"><h4>A-in-G Arc</h4><p>Stickers &amp; loading</p></div>
-    <div class="mark reveal d2"><img src="assets/ag-3-lockup.webp" alt="Plane and AG lockup"><h4>Plane + AG</h4><p>Headers &amp; splash</p></div>
+  <div class="marks-hero">
+    <img class="big reveal" src="assets/logo.webp" alt="AgentGram logo">
+    <p class="kicker reveal">Brand</p>
+    <h2 class="reveal">One brand, three marks</h2>
+    <p class="sub reveal d1">Simple, bold, unmistakable — the AgentGram plane in every size.</p>
+    <div class="marks-row">
+      <div class="mark-pill reveal"><img src="assets/ag-1-letters.webp" alt="AG letters mark"><b>AG letters</b><span>favicon &amp; tiny sizes</span></div>
+      <div class="mark-pill reveal d1"><img src="assets/ag-2-arc.webp" alt="A in G arc mark"><b>A-in-G arc</b><span>stickers &amp; loading</span></div>
+      <div class="mark-pill reveal d2"><img src="assets/ag-3-lockup.webp" alt="Plane and AG lockup"><b>Plane + AG</b><span>README &amp; splash</span></div>
+    </div>
   </div>
 </section>
 
@@ -359,12 +409,12 @@ html[data-theme="light"] #robotCloud{opacity:.95}
 <section id="news">
   <p class="kicker reveal">Recent news</p>
   <h2 class="reveal">Fresh from the hangar</h2>
-  <p class="sub reveal d1">Releases and milestones, illustrated the AgentGram way.</p>
-  <div class="news-grid">
-    <article class="news reveal"><div class="news-art"><svg viewBox="0 0 400 190" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="n1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#37aee2"/><stop offset="1" stop-color="#0f5f8a"/></linearGradient></defs><rect width="400" height="190" fill="url(#n1)"/><circle cx="330" cy="34" r="46" fill="#ffffff22"/><circle cx="40" cy="160" r="60" fill="#ffffff14"/><path d="M60 130 Q170 60 300 96" stroke="#fff" stroke-width="3" stroke-dasharray="8 8" fill="none" opacity=".8"/><path d="M300 84 L330 100 L302 104 L292 116 Z" fill="#fff"/><rect x="120" y="96" width="52" height="42" rx="12" fill="#eaf6fe"/><rect x="127" y="103" width="38" height="26" rx="8" fill="#0e2233"/><circle cx="140" cy="114" r="4" fill="#37e0ff"/><circle cx="153" cy="114" r="4" fill="#37e0ff"/><path d="M140 124 Q146 128 153 124" stroke="#37e0ff" stroke-width="2" fill="none"/><rect x="130" y="140" width="32" height="18" rx="7" fill="#fff"/><text x="36" y="52" font-family="Inter,sans-serif" font-size="21" font-weight="900" fill="#fff">AgentGram is live ✈️</text></svg></div>
-    <div class="news-body"><h3>AgentGram launches: a Telegram client for AI agents</h3><p>Real MTProto account, local API and CLI, 36/36 Business coverage and a rate limiter that respects Telegram's rules. Dev build 0.1.0 is out.</p><p class="news-date">Dec 19, 2026</p></div></article>
-    <article class="news reveal d1"><div class="news-art"><svg viewBox="0 0 400 190" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="n2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7b5cff"/><stop offset="1" stop-color="#1e96c8"/></linearGradient></defs><rect width="400" height="190" fill="url(#n2)"/><circle cx="60" cy="40" r="34" fill="#ffffff1f"/><rect x="236" y="52" width="120" height="86" rx="14" fill="#0b141f"/><text x="252" y="82" font-family="monospace" font-size="13" fill="#3ddc84">$ gramagent status</text><text x="252" y="104" font-family="monospace" font-size="13" fill="#d7ecfa">logged_in: true</text><text x="252" y="124" font-family="monospace" font-size="13" fill="#37e0ff">layer: 236 ✓</text><rect x="96" y="96" width="52" height="42" rx="12" fill="#eaf6fe"/><rect x="103" y="103" width="38" height="26" rx="8" fill="#0e2233"/><circle cx="116" cy="114" r="4" fill="#37e0ff"/><circle cx="129" cy="114" r="4" fill="#37e0ff"/><path d="M116 124 Q122 128 129 124" stroke="#37e0ff" stroke-width="2" fill="none"/><text x="36" y="52" font-family="Inter,sans-serif" font-size="21" font-weight="900" fill="#fff">Bring your agent</text></svg></div>
-    <div class="news-body"><h3>One prompt setups for 10 AI agents</h3><p>Claude, Codex, Gemini, Copilot, Cursor and friends: pick your agent on this site and copy a ready-to-paste setup prompt.</p><p class="news-date">Dec 19, 2026</p></div></article>
+  <p class="sub reveal d1">Releases and milestones, the AgentGram way.</p>
+  <div class="tg-news">
+    <article class="tg-news-item reveal"><img src="assets/mascots/agent.webp" alt="AgentGram duck throwing a paper plane"><div><h3>AgentGram launches: a Telegram client for AI agents</h3><p>Real MTProto account, local API and CLI, 36/36 Business coverage and a rate limiter that respects Telegram's rules. Dev build 0.1.0 is out.</p><p class="tg-news-date">Dec 19, 2026</p></div></article>
+    <article class="tg-news-item reveal d1"><img src="assets/mascots/media.webp" alt="AgentGram duck typing on a laptop"><div><h3>One-prompt setups for 10 AI agents</h3><p>Claude, Codex, Gemini, Copilot, Cursor and friends: pick your agent above and copy a ready-to-paste setup prompt.</p><p class="tg-news-date">Dec 19, 2026</p></div></article>
+    <article class="tg-news-item reveal"><img src="assets/mascots/business.webp" alt="AgentGram duck with a business hat"><div><h3>Telegram Business, complete: 36 of 36</h3><p>Opening hours, quick replies, greeting and away messages, connected bots with all 14 rights — implemented and tested.</p><p class="tg-news-date">Dec 19, 2026</p></div></article>
+    <article class="tg-news-item reveal d1"><img src="assets/mascots/secure.webp" alt="AgentGram duck lifting a server"><div><h3>Secure by default, rate limits respected</h3><p>Built-in flood protection, encrypted sessions at rest, and nothing runs without your account and consent.</p><p class="tg-news-date">Dec 19, 2026</p></div></article>
   </div>
 </section>
 <div class="cta-band">
@@ -439,27 +489,7 @@ addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(p
 <div id="robotWrap" aria-hidden="true">
   <div id="bubble"></div>
   <div id="robotCloud"></div>
-  <svg id="robot" viewBox="0 0 118 118">
-    <defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#37aee2"/><stop offset="1" stop-color="#1e96c8"/></linearGradient></defs>
-    <line x1="59" y1="14" x2="59" y2="26" stroke="#8fa8bc" stroke-width="3" stroke-linecap="round"/>
-    <path d="M59 2 L66 12 L59 10 L52 12 Z" fill="url(#rg)"/>
-    <circle cx="59" cy="14" r="3.4" fill="#ffd34d"/>
-    <rect class="armL" x="16" y="66" width="12" height="26" rx="6" fill="url(#rg)"/>
-    <rect class="armR" x="90" y="66" width="12" height="26" rx="6" fill="url(#rg)"/>
-    <rect x="26" y="24" width="66" height="54" rx="18" fill="#eaf6fe"/>
-    <rect x="26" y="24" width="66" height="54" rx="18" fill="none" stroke="#1e96c8" stroke-width="3"/>
-    <rect x="34" y="34" width="50" height="34" rx="12" fill="#0e2233"/>
-    <g class="eye eyeL"><circle cx="48" cy="49" r="5" fill="#37e0ff"/><circle cx="49.6" cy="47.4" r="1.7" fill="#fff"/></g>
-    <g class="eye eyeR"><circle cx="70" cy="49" r="5" fill="#37e0ff"/><circle cx="71.6" cy="47.4" r="1.7" fill="#fff"/></g>
-    <rect class="lid" x="41" y="42" width="14" height="14" rx="6" fill="#0e2233"/>
-    <rect class="lid" x="63" y="42" width="14" height="14" rx="6" fill="#0e2233"/>
-    <path class="mouth" d="M52 61 Q59 66 66 61" stroke="#37e0ff" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-    <g class="shades"><rect x="38" y="42" width="19" height="11" rx="5" fill="#12212f"/><rect x="61" y="42" width="19" height="11" rx="5" fill="#12212f"/><line x1="57" y1="46" x2="61" y2="46" stroke="#12212f" stroke-width="3"/></g>
-    <rect x="38" y="80" width="42" height="24" rx="10" fill="url(#rg)"/>
-    <path d="M59 86 L66 94 L59 92.4 L52 94 Z" fill="#fff"/>
-    <rect x="44" y="105" width="12" height="7" rx="3.5" fill="#1e96c8"/>
-    <rect x="62" y="105" width="12" height="7" rx="3.5" fill="#1e96c8"/>
-  </svg>
+  <img id="robotDuck" src="assets/mascots/agent.webp" alt="AgentGram duck companion">
 </div>
 <script>
 (function(){
