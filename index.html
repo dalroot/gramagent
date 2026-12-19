@@ -154,6 +154,34 @@ details p{padding:0 22px 20px;color:var(--muted)}
 footer{margin-top:80px;border-top:1px solid var(--line);padding:34px 20px 44px;text-align:center;color:var(--muted);font-size:.92rem}
 footer .fl{display:flex;gap:22px;justify-content:center;margin-bottom:14px;font-weight:700}
 footer a{color:var(--muted)}footer a:hover{color:var(--text)}
+
+/* ---------- robot companion ---------- */
+#robotWrap{position:fixed;right:18px;bottom:14px;z-index:80;width:118px;height:150px;pointer-events:none}
+#robot{width:118px;height:118px;pointer-events:auto;cursor:pointer;animation:bob 3.4s ease-in-out infinite;filter:drop-shadow(0 14px 18px rgba(0,0,0,.35));transition:transform .3s}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+#robot.jump{animation:jump .65s cubic-bezier(.3,1.6,.4,1)}
+@keyframes jump{0%{transform:translateY(0) scale(1,1)}30%{transform:translateY(-34px) scale(.94,1.06) rotate(-6deg)}55%{transform:translateY(-40px) rotate(5deg)}75%{transform:translateY(0) scale(1.08,.9)}100%{transform:translateY(0) scale(1,1)}}
+#robot.spin{animation:spin .8s cubic-bezier(.3,1.4,.4,1)}
+@keyframes spin{0%{transform:rotate(0)}100%{transform:rotate(360deg)}}
+#robot .eye{transition:transform .12s}
+#robot .lid{transform-origin:center;transform:scaleY(0);transition:transform .09s}
+#robot.blink .lid{transform:scaleY(1)}
+#robot .armL{transform-origin:26px 74px;transition:transform .35s cubic-bezier(.3,1.6,.4,1)}
+#robot .armR{transform-origin:92px 74px;transition:transform .35s cubic-bezier(.3,1.6,.4,1)}
+#robot.wave .armR{animation:wave .5s ease-in-out 3}
+@keyframes wave{0%,100%{transform:rotate(0)}50%{transform:rotate(-38deg)}}
+#robot.excited .armL{transform:rotate(38deg)}
+#robot.excited .armR{transform:rotate(-38deg)}
+#robot .mouth{transition:all .2s}
+#robot .shades{opacity:0;transform:translateY(-8px);transition:all .35s cubic-bezier(.3,1.6,.4,1)}
+#robot.cool .shades{opacity:1;transform:translateY(0)}
+#robotCloud{position:absolute;bottom:-4px;left:50%;transform:translateX(-50%);width:104px;height:30px;background:rgba(255,255,255,.95);border-radius:999px;opacity:0;transition:opacity .5s}
+#robotCloud::before{content:"";position:absolute;width:48px;height:48px;background:inherit;border-radius:50%;top:-24px;left:16px}
+#robotCloud::after{content:"";position:absolute;width:34px;height:34px;background:inherit;border-radius:50%;top:-15px;left:56px}
+html[data-theme="light"] #robotCloud{opacity:.95}
+#bubble{position:absolute;right:96px;bottom:104px;width:max-content;max-width:230px;background:var(--card);color:var(--text);border:2px solid var(--line);border-radius:16px 16px 4px 16px;padding:9px 13px;font-size:.86rem;font-weight:700;line-height:1.45;box-shadow:var(--sticker-shadow);opacity:0;transform:translateY(8px) scale(.92);transform-origin:bottom right;transition:all .3s cubic-bezier(.3,1.6,.4,1);pointer-events:none}
+#bubble.show{opacity:1;transform:none}
+@media(max-width:640px){#robotWrap{transform:scale(.82);transform-origin:bottom right}}
 </style>
 </head>
 <body>
@@ -330,6 +358,69 @@ const blobs=document.querySelectorAll('.blob'), stickers=document.querySelectorA
 let ticking=false;
 function parallax(){const y=scrollY;blobs.forEach((b,i)=>b.style.transform=`translate3d(0,${y*(0.06+i*0.05)}px,0)`);stickers.forEach((s,i)=>s.style.translate=`0 ${y*(0.03+i*0.02)}px`);ticking=false}
 addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(parallax)}},{passive:true});
+</script>
+
+<div id="robotWrap" aria-hidden="true">
+  <div id="bubble"></div>
+  <div id="robotCloud"></div>
+  <svg id="robot" viewBox="0 0 118 118">
+    <defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#37aee2"/><stop offset="1" stop-color="#1e96c8"/></linearGradient></defs>
+    <line x1="59" y1="14" x2="59" y2="26" stroke="#8fa8bc" stroke-width="3" stroke-linecap="round"/>
+    <path d="M59 2 L66 12 L59 10 L52 12 Z" fill="url(#rg)"/>
+    <circle cx="59" cy="14" r="3.4" fill="#ffd34d"/>
+    <rect class="armL" x="16" y="66" width="12" height="26" rx="6" fill="url(#rg)"/>
+    <rect class="armR" x="90" y="66" width="12" height="26" rx="6" fill="url(#rg)"/>
+    <rect x="26" y="24" width="66" height="54" rx="18" fill="#eaf6fe"/>
+    <rect x="26" y="24" width="66" height="54" rx="18" fill="none" stroke="#1e96c8" stroke-width="3"/>
+    <rect x="34" y="34" width="50" height="34" rx="12" fill="#0e2233"/>
+    <g class="eye eyeL"><circle cx="48" cy="49" r="5" fill="#37e0ff"/><circle cx="49.6" cy="47.4" r="1.7" fill="#fff"/></g>
+    <g class="eye eyeR"><circle cx="70" cy="49" r="5" fill="#37e0ff"/><circle cx="71.6" cy="47.4" r="1.7" fill="#fff"/></g>
+    <rect class="lid" x="41" y="42" width="14" height="14" rx="6" fill="#0e2233"/>
+    <rect class="lid" x="63" y="42" width="14" height="14" rx="6" fill="#0e2233"/>
+    <path class="mouth" d="M52 61 Q59 66 66 61" stroke="#37e0ff" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+    <g class="shades"><rect x="38" y="42" width="19" height="11" rx="5" fill="#12212f"/><rect x="61" y="42" width="19" height="11" rx="5" fill="#12212f"/><line x1="57" y1="46" x2="61" y2="46" stroke="#12212f" stroke-width="3"/></g>
+    <rect x="38" y="80" width="42" height="24" rx="10" fill="url(#rg)"/>
+    <path d="M59 86 L66 94 L59 92.4 L52 94 Z" fill="#fff"/>
+    <rect x="44" y="105" width="12" height="7" rx="3.5" fill="#1e96c8"/>
+    <rect x="62" y="105" width="12" height="7" rx="3.5" fill="#1e96c8"/>
+  </svg>
+</div>
+<script>
+(function(){
+const robot=document.getElementById('robot'), bubble=document.getElementById('bubble');
+const eyeL=robot.querySelector('.eyeL'), eyeR=robot.querySelector('.eyeR'), mouth=robot.querySelector('.mouth');
+let bubbleT=null, idleT=null, clicks=0;
+function say(text,ms=3200){bubble.textContent=text;bubble.classList.add('show');clearTimeout(bubbleT);bubbleT=setTimeout(()=>bubble.classList.remove('show'),ms)}
+function act(cls,ms){robot.classList.add(cls);setTimeout(()=>robot.classList.remove(cls),ms)}
+function setMouth(d){mouth.setAttribute('d',d)}
+const SMILE='M52 61 Q59 66 66 61', WOW='M54 60 Q59 68 64 60', FLAT='M52 62 L66 62';
+/* blink */
+setInterval(()=>{if(Math.random()<.75){robot.classList.add('blink');setTimeout(()=>robot.classList.remove('blink'),140)}},2600);
+/* eyes follow cursor */
+addEventListener('pointermove',e=>{const r=robot.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+ const dx=Math.max(-3,Math.min(3,(e.clientX-cx)/60)),dy=Math.max(-2.4,Math.min(2.4,(e.clientY-cy)/60));
+ eyeL.style.transform=`translate(${dx}px,${dy}px)`;eyeR.style.transform=`translate(${dx}px,${dy}px)`},{passive:true});
+/* click reactions */
+const clickLines=["Hey! That tickles ✈️","Boop received. Logged.","I run on Go and good vibes.","Careful, I'm 36/36 Business-ready.","Want me on your Telegram? Pick an agent above!"];
+robot.addEventListener('click',()=>{clicks++;act('jump',680);setMouth(WOW);setTimeout(()=>setMouth(SMILE),700);
+ if(clicks%5===0){act('spin',820);say("Okay okay, dizzy now 😵‍💫")}else say(clickLines[Math.floor(Math.random()*clickLines.length)])});
+/* scroll reactions per section */
+const lines={agents:["Pick your agent — I'll write the prompt!","Claude, Codex, Gemini… I speak all of them."],features:["36 Business features. I counted twice.","One binary. Zero drama."],how:["Three steps. Even I can do it.","Scan the QR, I'll handle the rest."],faq:["Questions? I have answers.","Unofficial, but very well-behaved."]};
+let lastSec='';
+const sio=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting&&en.target.id&&en.target.id!==lastSec){lastSec=en.target.id;const L=lines[en.target.id];if(L){say(L[Math.floor(Math.random()*L.length)]);act('wave',1600)}}})},{threshold:.35});
+document.querySelectorAll('section[id]').forEach(s=>sio.observe(s));
+/* agent chips */
+document.getElementById('chips').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;act('excited',900);act('jump',680);say(c.textContent.trim()+" — great pick! Prompt's ready ✈️")});
+/* theme */
+document.getElementById('themeBtn').addEventListener('click',()=>{const light=document.documentElement.dataset.theme==='light';
+ if(light){robot.classList.add('cool');say("Light mode. Clouds are my chair now ☁️")}else{robot.classList.remove('cool');say("Back to the night shift 🌙")}});
+if(document.documentElement.dataset.theme==='light')robot.classList.add('cool');
+/* idle chatter */
+const idle=["Still here. Watching the packets.","MTProto layer 236, feeling fresh.","Your agent could be reading chats right now…","Psst — the GitHub star button is friendly."];
+function idleLoop(){idleT=setTimeout(()=>{if(!bubble.classList.contains('show'))say(idle[Math.floor(Math.random()*idle.length)],3600);idleLoop()},16000)}
+setTimeout(()=>{say("Hi! I'm AG-1, your AgentGram buddy ✈️");act('wave',1600)},1400);
+idleLoop();
+})();
 </script>
 </body>
 </html>
