@@ -31,10 +31,10 @@ a{color:var(--blue);text-decoration:none}
 img{max-width:100%}
 
 .scene{position:fixed;inset:0;z-index:-2;overflow:hidden;background:var(--deep);transition:background .5s}
-.blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.55;will-change:transform}
-.b1{width:560px;height:560px;background:#1e96c8;top:-160px;left:-120px}
-.b2{width:460px;height:460px;background:#37aee2;top:34%;right:-180px;opacity:.35}
-.b3{width:520px;height:520px;background:#0f5f8a;bottom:-200px;left:30%;opacity:.4}
+.blob{position:absolute;border-radius:50%;opacity:.55;will-change:transform;transform:translateZ(0)}
+.b1{width:720px;height:720px;background:radial-gradient(circle,#1e96c8 0%,transparent 68%);top:-220px;left:-200px}
+.b2{width:620px;height:620px;background:radial-gradient(circle,#37aee2 0%,transparent 68%);top:30%;right:-240px;opacity:.35}
+.b3{width:680px;height:680px;background:radial-gradient(circle,#0f5f8a 0%,transparent 68%);bottom:-260px;left:26%;opacity:.4}
 html[data-theme="light"] .blob{opacity:.35}
 .cloud{position:absolute;background:rgba(255,255,255,.9);border-radius:999px;opacity:0;transition:opacity .6s;animation:drift 14s ease-in-out infinite alternate}
 html[data-theme="light"] .cloud{opacity:.85}
@@ -44,7 +44,7 @@ html[data-theme="light"] .cloud{opacity:.85}
 .c3{width:220px;height:60px;top:64%;left:12%}.c3::before{width:96px;height:96px;top:-46px;left:34px}.c3::after{width:64px;height:64px;top:-28px;left:118px}
 @keyframes drift{from{transform:translateX(-30px)}to{transform:translateX(30px)}}
 
-nav{position:sticky;top:0;z-index:50;backdrop-filter:blur(14px);background:color-mix(in srgb,var(--deep) 72%,transparent);border-bottom:1px solid var(--line)}
+nav{position:sticky;top:0;z-index:50;backdrop-filter:blur(10px);background:color-mix(in srgb,var(--deep) 72%,transparent);border-bottom:1px solid var(--line)}
 .nav-in{max-width:1120px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:18px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:900;font-size:1.15rem;color:var(--text);letter-spacing:-.02em}
 .brand img{width:34px;height:34px;border-radius:9px}
@@ -89,7 +89,7 @@ section{max-width:1120px;margin:0 auto;padding:84px 20px 10px}
 h2{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:900;letter-spacing:-.02em;text-align:center;margin:10px 0 12px}
 .sub{color:var(--muted);text-align:center;max-width:640px;margin:0 auto 40px;font-size:1.05rem}
 
-.reveal{opacity:0;transform:translateY(36px) scale(.985);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+.reveal{opacity:0;transform:translate3d(0,36px,0) scale(.985);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1);will-change:opacity,transform}
 .reveal.in{opacity:1;transform:none}
 .reveal.d1{transition-delay:.08s}.reveal.d2{transition-delay:.16s}.reveal.d3{transition-delay:.24s}
 
@@ -164,7 +164,7 @@ footer a{color:var(--muted)}footer a:hover{color:var(--text)}
 
 <nav>
   <div class="nav-in">
-    <a class="brand" href="#"><img src="assets/logo.png" alt="AgentGram logo">AgentGram</a>
+    <a class="brand" href="#"><img src="assets/logo.webp" alt="AgentGram logo">AgentGram</a>
     <div class="nav-links">
       <a href="#agents">Agents</a><a href="#features">Features</a><a href="#how">How it works</a><a href="#faq">FAQ</a>
     </div>
@@ -177,7 +177,7 @@ footer a{color:var(--muted)}footer a:hover{color:var(--text)}
   <div class="sticker s-b">✈️ Real user account</div>
   <div class="sticker s-c">⚡ Local API + CLI</div>
   <div class="sticker s-d">🔒 You stay in control</div>
-  <img class="hero-logo" src="assets/logo.png" alt="AgentGram">
+  <img class="hero-logo" src="assets/logo.webp" alt="AgentGram">
   <h1>Your AI agent,<br>now on <span class="hl">Telegram</span></h1>
   <p class="lede">AgentGram is an unofficial, open-source Telegram client built for AI agents — a real user account over MTProto with a local HTTP API and CLI. Built for agents, controlled by you.</p>
   <div class="cta-row">
@@ -244,9 +244,9 @@ footer a{color:var(--muted)}footer a:hover{color:var(--text)}
   <h2 class="reveal">One brand, three marks</h2>
   <p class="sub reveal d1">The plane flies everywhere; the AG marks cover the small places — favicons, stickers and loading screens.</p>
   <div class="marks">
-    <div class="mark reveal"><img src="assets/ag-1-letters.png" alt="AG letters"><h4>AG Letters</h4><p>Favicon &amp; tiny sizes</p></div>
-    <div class="mark reveal d1"><img src="assets/ag-2-arc.png" alt="A in G arc"><h4>A-in-G Arc</h4><p>Stickers &amp; loading</p></div>
-    <div class="mark reveal d2"><img src="assets/ag-3-lockup.png" alt="Plane and AG lockup"><h4>Plane + AG</h4><p>Headers &amp; splash</p></div>
+    <div class="mark reveal"><img src="assets/ag-1-letters.webp" alt="AG letters"><h4>AG Letters</h4><p>Favicon &amp; tiny sizes</p></div>
+    <div class="mark reveal d1"><img src="assets/ag-2-arc.webp" alt="A in G arc"><h4>A-in-G Arc</h4><p>Stickers &amp; loading</p></div>
+    <div class="mark reveal d2"><img src="assets/ag-3-lockup.webp" alt="Plane and AG lockup"><h4>Plane + AG</h4><p>Headers &amp; splash</p></div>
   </div>
 </section>
 
@@ -327,7 +327,9 @@ document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
 function runCount(el){const end=+el.dataset.count;let v=0;const step=Math.max(1,Math.round(end/40));const t=setInterval(()=>{v+=step;if(v>=end){v=end;clearInterval(t)}el.textContent=v},28)}
 
 const blobs=document.querySelectorAll('.blob'), stickers=document.querySelectorAll('.sticker');
-addEventListener('scroll',()=>{const y=scrollY;blobs.forEach((b,i)=>b.style.transform=`translateY(${y*(0.06+i*0.05)}px)`);stickers.forEach((s,i)=>s.style.translate=`0 ${y*(0.03+i*0.02)}px`)},{passive:true});
+let ticking=false;
+function parallax(){const y=scrollY;blobs.forEach((b,i)=>b.style.transform=`translate3d(0,${y*(0.06+i*0.05)}px,0)`);stickers.forEach((s,i)=>s.style.translate=`0 ${y*(0.03+i*0.02)}px`);ticking=false}
+addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(parallax)}},{passive:true});
 </script>
 </body>
 </html>
