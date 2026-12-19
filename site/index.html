@@ -210,6 +210,32 @@ html[data-theme="light"] #robotCloud{opacity:.95}
 .news-body h3{font-size:1.12rem;font-weight:800;margin-bottom:7px}
 .news-body p{color:var(--muted);font-size:.95rem}
 .news-date{color:var(--blue);font-weight:700;font-size:.82rem;margin-top:12px}
+
+/* ---------- v6: robot-duck mascots ---------- */
+.mascot{width:118px;height:118px}
+.mascot .bob{animation:mbob 3s ease-in-out infinite}
+.mascot .bob2{animation:mbob 3.6s ease-in-out infinite reverse}
+@keyframes mbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+.mascot .flap{transform-origin:38px 74px;animation:flap 1.6s ease-in-out infinite}
+@keyframes flap{0%,100%{transform:rotate(0)}50%{transform:rotate(-16deg)}}
+.mascot .spin{transform-origin:59px 92px;animation:mspin 5s linear infinite}
+@keyframes mspin{to{transform:rotate(360deg)}}
+.mascot .blink2{animation:mblink 4.2s infinite}
+@keyframes mblink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.12)}}
+.mascot .type{animation:mtype .5s ease-in-out infinite alternate}
+@keyframes mtype{from{transform:translateY(0)}to{transform:translateY(2.5px)}}
+.mascot .lift{animation:mlift 2.2s ease-in-out infinite}
+@keyframes mlift{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+.mascot .dash{stroke-dasharray:5 5;animation:mdash 1.2s linear infinite}
+@keyframes mdash{to{stroke-dashoffset:-10}}
+.card:hover .mascot{transform:scale(1.07) rotate(-2deg)}
+.mascot{transition:transform .25s cubic-bezier(.3,1.6,.4,1)}
+
+/* ---------- v7: plush mascot images ---------- */
+.mascot-img{width:150px;height:150px;object-fit:contain;margin:0 auto 14px;display:block;filter:drop-shadow(0 14px 18px rgba(0,0,0,.35));animation:floaty 4.5s ease-in-out infinite;transition:transform .25s cubic-bezier(.3,1.6,.4,1)}
+.card:hover .mascot-img{transform:scale(1.09) rotate(-2deg)}
+.card:nth-child(2) .mascot-img{animation-delay:.7s}.card:nth-child(3) .mascot-img{animation-delay:1.4s}
+.card:nth-child(4) .mascot-img{animation-delay:2.1s}.card:nth-child(5) .mascot-img{animation-delay:2.8s}.card:nth-child(6) .mascot-img{animation-delay:3.5s}
 </style>
 </head>
 <body>
@@ -276,60 +302,12 @@ html[data-theme="light"] #robotCloud{opacity:.95}
   <h2 class="reveal">A real Telegram client,<br>shaped for agents</h2>
   <p class="sub reveal d1">Not a bot wrapper. Not a web scraper. A native MTProto client your agent drives like a first-class user — with guardrails you set.</p>
   <div class="grid">
-    <div class="card reveal"><span class="tag">Core</span><svg class="mascot" viewBox="0 0 118 118"><defs><linearGradient id="gplane" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#37aee2"/><stop offset="1" stop-color="#1e96c8"/></linearGradient></defs>
-<line x1="59" y1="16" x2="59" y2="27" stroke="#8fa8bc" stroke-width="3" stroke-linecap="round"/><path d="M59 4 L66 14 L59 12 L52 14 Z" fill="url(#gplane)"/>
-<rect x="16" y="66" width="12" height="26" rx="6" fill="url(#gplane)"/><rect x="90" y="66" width="12" height="26" rx="6" fill="url(#gplane)"/>
-<rect x="26" y="25" width="66" height="54" rx="18" fill="#eaf6fe" stroke="#1e96c8" stroke-width="3"/>
-<rect x="34" y="35" width="50" height="34" rx="12" fill="#0e2233"/>
-<circle cx="48" cy="50" r="5" fill="#37e0ff"/><circle cx="70" cy="50" r="5" fill="#37e0ff"/>
-<path d="M52 62 Q59 67 66 62" stroke="#37e0ff" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-<rect x="38" y="81" width="42" height="24" rx="10" fill="url(#gplane)"/><path d="M59 87 L66 95 L59 93.4 L52 95 Z" fill="#fff"/>
-<path d="M84 30 q14-10 22-4 q-8 10-20 12 Z" fill="#ffd34d"/></svg><h3>Agent-first by design</h3><p>Every capability is exposed as a clean local HTTP API and CLI command, so any agent framework can read, send, search and organize without touching a GUI.</p></div>
-    <div class="card reveal d1"><span class="tag">Native</span><svg class="mascot" viewBox="0 0 118 118"><defs><linearGradient id="gbolt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#37aee2"/><stop offset="1" stop-color="#1e96c8"/></linearGradient></defs>
-<line x1="59" y1="16" x2="59" y2="27" stroke="#8fa8bc" stroke-width="3" stroke-linecap="round"/><path d="M59 4 L66 14 L59 12 L52 14 Z" fill="url(#gbolt)"/>
-<rect x="16" y="66" width="12" height="26" rx="6" fill="url(#gbolt)"/><rect x="90" y="66" width="12" height="26" rx="6" fill="url(#gbolt)"/>
-<rect x="26" y="25" width="66" height="54" rx="18" fill="#eaf6fe" stroke="#1e96c8" stroke-width="3"/>
-<rect x="34" y="35" width="50" height="34" rx="12" fill="#0e2233"/>
-<circle cx="48" cy="50" r="5" fill="#37e0ff"/><circle cx="70" cy="50" r="5" fill="#37e0ff"/>
-<path d="M52 62 Q59 67 66 62" stroke="#37e0ff" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-<rect x="38" y="81" width="42" height="24" rx="10" fill="url(#gbolt)"/><path d="M59 87 L66 95 L59 93.4 L52 95 Z" fill="#fff"/>
-<path d="M88 22 L76 40 h8 L74 58 L94 36 h-9 Z" fill="#ffd34d" stroke="#e0a800" stroke-width="1.5"/></svg><h3>One binary, zero fuss</h3><p>A single static Go binary. No runtime, no browser farm, no fragile web session. Download, run, log in once — the session persists.</p></div>
-    <div class="card reveal d2"><span class="tag">Scale</span><svg class="mascot" viewBox="0 0 118 118"><defs><linearGradient id="gsync" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#37aee2"/><stop offset="1" stop-color="#1e96c8"/></linearGradient></defs>
-<line x1="59" y1="16" x2="59" y2="27" stroke="#8fa8bc" stroke-width="3" stroke-linecap="round"/><path d="M59 4 L66 14 L59 12 L52 14 Z" fill="url(#gsync)"/>
-<rect x="16" y="66" width="12" height="26" rx="6" fill="url(#gsync)"/><rect x="90" y="66" width="12" height="26" rx="6" fill="url(#gsync)"/>
-<rect x="26" y="25" width="66" height="54" rx="18" fill="#eaf6fe" stroke="#1e96c8" stroke-width="3"/>
-<rect x="34" y="35" width="50" height="34" rx="12" fill="#0e2233"/>
-<circle cx="48" cy="50" r="5" fill="#37e0ff"/><circle cx="70" cy="50" r="5" fill="#37e0ff"/>
-<path d="M52 62 Q59 67 66 62" stroke="#37e0ff" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-<rect x="38" y="81" width="42" height="24" rx="10" fill="url(#gsync)"/><path d="M59 87 L66 95 L59 93.4 L52 95 Z" fill="#fff"/>
-<circle cx="90" cy="30" r="11" fill="#eaf6fe" stroke="#1e96c8" stroke-width="2.5"/><circle cx="86" cy="29" r="1.8" fill="#0e2233"/><circle cx="94" cy="29" r="1.8" fill="#0e2233"/><path d="M86 34 Q90 37 94 34" stroke="#0e2233" stroke-width="1.6" fill="none"/></svg><h3>Multi-account fleet</h3><p>Run several accounts side by side — personal, support, community — each with its own session, proxy and rate limits.</p></div>
-    <div class="card reveal"><span class="tag">Media</span><svg class="mascot" viewBox="0 0 118 118"><defs><linearGradient id="gmedia" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#37aee2"/><stop offset="1" stop-color="#1e96c8"/></linearGradient></defs>
-<line x1="59" y1="16" x2="59" y2="27" stroke="#8fa8bc" stroke-width="3" stroke-linecap="round"/><path d="M59 4 L66 14 L59 12 L52 14 Z" fill="url(#gmedia)"/>
-<rect x="16" y="66" width="12" height="26" rx="6" fill="url(#gmedia)"/><rect x="90" y="66" width="12" height="26" rx="6" fill="url(#gmedia)"/>
-<rect x="26" y="25" width="66" height="54" rx="18" fill="#eaf6fe" stroke="#1e96c8" stroke-width="3"/>
-<rect x="34" y="35" width="50" height="34" rx="12" fill="#0e2233"/>
-<circle cx="48" cy="50" r="5" fill="#37e0ff"/><circle cx="70" cy="50" r="5" fill="#37e0ff"/>
-<path d="M52 62 Q59 67 66 62" stroke="#37e0ff" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-<rect x="38" y="81" width="42" height="24" rx="10" fill="url(#gmedia)"/><path d="M59 87 L66 95 L59 93.4 L52 95 Z" fill="#fff"/>
-<rect x="78" y="20" width="30" height="22" rx="5" fill="#fff" stroke="#1e96c8" stroke-width="2.5"/><circle cx="86" cy="28" r="2.6" fill="#ffd34d"/><path d="M80 40 L90 31 L96 36 L101 32 L106 40 Z" fill="#37aee2"/></svg><h3>Full media pipeline</h3><p>Photos, voice notes, files, albums and rich formatting. Your agent sends media the way a human would — because the client is real.</p></div>
-    <div class="card reveal d1"><span class="tag">Business</span><svg class="mascot" viewBox="0 0 118 118"><defs><linearGradient id="gbiz" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#37aee2"/><stop offset="1" stop-color="#1e96c8"/></linearGradient></defs>
-<line x1="59" y1="16" x2="59" y2="27" stroke="#8fa8bc" stroke-width="3" stroke-linecap="round"/><path d="M59 4 L66 14 L59 12 L52 14 Z" fill="url(#gbiz)"/>
-<rect x="16" y="66" width="12" height="26" rx="6" fill="url(#gbiz)"/><rect x="90" y="66" width="12" height="26" rx="6" fill="url(#gbiz)"/>
-<rect x="26" y="25" width="66" height="54" rx="18" fill="#eaf6fe" stroke="#1e96c8" stroke-width="3"/>
-<rect x="34" y="35" width="50" height="34" rx="12" fill="#0e2233"/>
-<circle cx="48" cy="50" r="5" fill="#37e0ff"/><circle cx="70" cy="50" r="5" fill="#37e0ff"/>
-<path d="M52 62 Q59 67 66 62" stroke="#37e0ff" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-<rect x="38" y="81" width="42" height="24" rx="10" fill="url(#gbiz)"/><path d="M59 87 L66 95 L59 93.4 L52 95 Z" fill="#fff"/>
-<path d="M38 26 Q59 10 80 26 L80 30 L38 30 Z" fill="#5b4636"/><rect x="34" y="28" width="50" height="5" rx="2.5" fill="#3d2f24"/></svg><h3>Telegram Business, complete</h3><p>All 36 official Business and bot-automation capabilities: opening hours, quick replies, greeting &amp; away messages, connected bots and more.</p></div>
-    <div class="card reveal d2"><span class="tag">Safety</span><svg class="mascot" viewBox="0 0 118 118"><defs><linearGradient id="gshield" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#37aee2"/><stop offset="1" stop-color="#1e96c8"/></linearGradient></defs>
-<line x1="59" y1="16" x2="59" y2="27" stroke="#8fa8bc" stroke-width="3" stroke-linecap="round"/><path d="M59 4 L66 14 L59 12 L52 14 Z" fill="url(#gshield)"/>
-<rect x="16" y="66" width="12" height="26" rx="6" fill="url(#gshield)"/><rect x="90" y="66" width="12" height="26" rx="6" fill="url(#gshield)"/>
-<rect x="26" y="25" width="66" height="54" rx="18" fill="#eaf6fe" stroke="#1e96c8" stroke-width="3"/>
-<rect x="34" y="35" width="50" height="34" rx="12" fill="#0e2233"/>
-<circle cx="48" cy="50" r="5" fill="#37e0ff"/><circle cx="70" cy="50" r="5" fill="#37e0ff"/>
-<path d="M52 62 Q59 67 66 62" stroke="#37e0ff" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-<rect x="38" y="81" width="42" height="24" rx="10" fill="url(#gshield)"/><path d="M59 87 L66 95 L59 93.4 L52 95 Z" fill="#fff"/>
-<path d="M92 18 l12 4 v8 c0 8-5 13-12 16 c-7-3-12-8-12-16 v-8 Z" fill="#3ddc84" opacity=".92"/><path d="M87 30 l4 4 7-8" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg><h3>Secure by default</h3><p>Built-in rate limiting respects Telegram's flood rules, sessions can be encrypted at rest, and nothing runs without your account and consent.</p></div>
+    <div class="card reveal"><span class="tag">Core</span><img class="mascot-img" src="assets/mascots/agent.webp" alt="AgentGram duck throwing a paper plane" loading="lazy"><h3>Agent-first by design</h3><p>Every capability is exposed as a clean local HTTP API and CLI command, so any agent framework can read, send, search and organize without touching a GUI.</p></div>
+    <div class="card reveal d1"><span class="tag">Native</span><img class="mascot-img" src="assets/mascots/binary.webp" alt="AgentGram duck running fast with a red scarf" loading="lazy"><h3>One binary, zero fuss</h3><p>A single static Go binary. No runtime, no browser farm, no fragile web session. Download, run, log in once — the session persists.</p></div>
+    <div class="card reveal d2"><span class="tag">Scale</span><img class="mascot-img" src="assets/mascots/multi.webp" alt="AgentGram duck waving beside a baby duck" loading="lazy"><h3>Multi-account fleet</h3><p>Run several accounts side by side — personal, support, community — each with its own session, proxy and rate limits.</p></div>
+    <div class="card reveal"><span class="tag">Media</span><img class="mascot-img" src="assets/mascots/media.webp" alt="AgentGram duck typing on a laptop" loading="lazy"><h3>Full media pipeline</h3><p>Photos, voice notes, files, albums and rich formatting. Your agent sends media the way a human would — because the client is real.</p></div>
+    <div class="card reveal d1"><span class="tag">Business</span><img class="mascot-img" src="assets/mascots/business.webp" alt="AgentGram duck with a business hat and phone" loading="lazy"><h3>Telegram Business, complete</h3><p>All 36 official Business and bot-automation capabilities: opening hours, quick replies, greeting &amp; away messages, connected bots and more.</p></div>
+    <div class="card reveal d2"><span class="tag">Safety</span><img class="mascot-img" src="assets/mascots/secure.webp" alt="AgentGram duck lifting a server" loading="lazy"><h3>Secure by default</h3><p>Built-in rate limiting respects Telegram's flood rules, sessions can be encrypted at rest, and nothing runs without your account and consent.</p></div>
   </div>
 </section>
 
