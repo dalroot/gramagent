@@ -52,6 +52,7 @@ func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, aut
 	mux.HandleFunc("/send", s.handleSend)
 	mux.HandleFunc("/send-photo", s.handleSendPhoto)
 	mux.HandleFunc("/send-video", s.handleSendVideo)
+	mux.HandleFunc("/click", s.handleClick)
 	mux.HandleFunc("/join", s.handleJoin)
 	mux.HandleFunc("/proxy", s.handleProxy)
 	mux.HandleFunc("/proxy/clear", s.handleProxyClear)
@@ -71,6 +72,37 @@ func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, aut
 	mux.HandleFunc("/settings/revoke-session", s.handleSettingsRevokeSession)
 	mux.HandleFunc("/settings/photo", s.handleSettingsPhoto)
 	mux.HandleFunc("/settings/photo-delete", s.handleSettingsPhotoDelete)
+	mux.HandleFunc("/business", s.handleBusiness)
+	mux.HandleFunc("/business/timezones", s.handleBusinessTimezones)
+	mux.HandleFunc("/business/hours", s.handleBusinessHours)
+	mux.HandleFunc("/business/location", s.handleBusinessLocation)
+	mux.HandleFunc("/business/greeting", s.handleBusinessGreeting)
+	mux.HandleFunc("/business/away", s.handleBusinessAway)
+	mux.HandleFunc("/business/intro", s.handleBusinessIntro)
+	mux.HandleFunc("/business/links", s.handleBusinessLinks)
+	mux.HandleFunc("/business/links/create", s.handleBusinessLinkCreate)
+	mux.HandleFunc("/business/links/edit", s.handleBusinessLinkEdit)
+	mux.HandleFunc("/business/links/delete", s.handleBusinessLinkDelete)
+	mux.HandleFunc("/business/links/resolve", s.handleBusinessLinkResolve)
+	mux.HandleFunc("/business/bots", s.handleBusinessBots)
+	mux.HandleFunc("/business/bots/connect", s.handleBusinessBotConnect)
+	mux.HandleFunc("/business/bots/disconnect", s.handleBusinessBotDisconnect)
+	mux.HandleFunc("/business/bots/pause", s.handleBusinessBotPause)
+	mux.HandleFunc("/business/bots/disable-peer", s.handleBusinessBotDisablePeer)
+	mux.HandleFunc("/business/bots/confirm", s.handleBusinessBotConfirm)
+	mux.HandleFunc("/business/ads", s.handleBusinessAds)
+	mux.HandleFunc("/business/folder-tags", s.handleBusinessFolderTags)
+	mux.HandleFunc("/business/emoji-status", s.handleBusinessEmojiStatus)
+	mux.HandleFunc("/quick-replies", s.handleQuickReplies)
+	mux.HandleFunc("/quick-replies/messages", s.handleQuickReplyMessages)
+	mux.HandleFunc("/quick-replies/add", s.handleQuickReplyAdd)
+	mux.HandleFunc("/quick-replies/send", s.handleQuickReplySend)
+	mux.HandleFunc("/quick-replies/edit", s.handleQuickReplyEdit)
+	mux.HandleFunc("/quick-replies/delete-messages", s.handleQuickReplyDeleteMessages)
+	mux.HandleFunc("/quick-replies/rename", s.handleQuickReplyRename)
+	mux.HandleFunc("/quick-replies/reorder", s.handleQuickReplyReorder)
+	mux.HandleFunc("/quick-replies/delete", s.handleQuickReplyDelete)
+	mux.HandleFunc("/quick-replies/check", s.handleQuickReplyCheck)
 	mux.HandleFunc("/events", s.handleEvents)
 	s.srv = &http.Server{
 		Addr:         addr,
@@ -527,6 +559,51 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit("join", strconv.FormatInt(id, 10), "ok", title)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "chat_id": id, "title": title})
+}
+
+// handleClick presses an inline callback button on a bot message.
+// Body: {"chat": "...", "message_id": N, "data_base64": "..."} or
+// {"chat": "...", "message_id": N, "data_text": "..."} — the data as
+// carried by a button in a /read or /export response.
+func (s *Server) handleClick(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
+		return
+	}
+	var req struct {
+		Chat       string `json:"chat"`
+		MessageID  int    `json:"message_id"`
+		DataBase64 string `json:"data_base64"`
+		DataText   string `json:"data_text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(req.Chat) == "" || req.MessageID <= 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "chat and message_id are required")
+		return
+	}
+	data, err := client.DecodeCallbackData(req.DataBase64, req.DataText)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	detail := "message_id=" + strconv.Itoa(req.MessageID)
+	if !s.checkAllowed(ctx, w, req.Chat) {
+		s.audit("click", req.Chat, "error: not in allowlist", detail)
+		return
+	}
+	ans, err := s.client.ClickCallback(ctx, req.Chat, req.MessageID, data)
+	if err != nil {
+		s.audit("click", req.Chat, "error: "+err.Error(), detail)
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	s.audit("click", req.Chat, "ok", detail)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "chat": req.Chat, "message_id": req.MessageID, "answer": ans})
 }
 
 // handleSettings returns the full account snapshot: profile, privacy

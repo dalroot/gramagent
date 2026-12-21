@@ -1,23 +1,37 @@
-# GramAgent
+<p align="center"><img src="brand/final/banner-readme.png" alt="AgentGram — The Telegram client for AI agents" width="100%"></p>
 
-**GramAgent** is an independent, unofficial Telegram client built for AI
+<p align="center">
+  <img src="https://img.shields.io/badge/version-0.1.0--dev-00D1FF" alt="Version 0.1.0-dev">
+  <img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.27+">
+  <img src="https://img.shields.io/badge/MTProto-Layer%20236-2AABEE?logo=telegram&logoColor=white" alt="MTProto Layer 236">
+  <img src="https://img.shields.io/badge/unofficial-third--party%20client-orange" alt="Unofficial">
+  <img src="https://img.shields.io/badge/API-local%20HTTP%20%2B%20CLI-00D1FF" alt="Local API + CLI">
+</p>
+
+<p align="center"><b>AgentGram</b> — a real Telegram user account, driven by your AI agent.<br>
+<a href="#install">Install</a> · <a href="#quickstart">Quickstart</a> · <a href="docs/API.md">API reference</a> · <a href="docs/business-capabilities.md">Business features</a> · <a href="#telegram-api-terms">API Terms</a></p>
+
+---
+
+**AgentGram** is an independent, unofficial Telegram client built for AI
 agents. It is a headless, always-on daemon that acts as a real Telegram
 user account over MTProto — like Telegram Desktop, but with no UI and an
 API made for agents instead of humans.
 
 - One persistent MTProto connection (no login on every call)
 - Real-time new-message events (push, not polling)
-- Reads, sends and photos; reading a chat marks it as read, like a human opening it
+- Reads, sends and photos; reading a chat marks it as read, like a human opening it. Reads are complete: sender name/username, media details (kind, file, dimensions, poll options, webpage, ...), rich-message text flattened from blocks, entities, forwards, reactions, views and service actions
 - History paging (`read --offset-id N`, API `GET /read?offset_id=N`) — one call returns at most the latest 100 messages, so the full history is reached page by page
 - Official Telegram Desktop chat export (`export --chat X`, API `GET /export-chat`): `result.json` + `messages.html` with media, matching the Desktop layout and schema; the old JSON-array export is still available as `--format legacy` / `GET /export`
 - Auto-read: every new incoming message is marked as read on arrival (toggle: `auto-read on|off`, API `GET/POST /auto-read`)
 - Full account settings — profile, privacy, notifications, sessions, blocked users (read + write)
+- Telegram Business, complete account-owner surface — opening hours, location, quick replies, greeting/away automations, intro, chat links, connected-bot automation (connect, rights, recipients, per-chat pause), folder tags, ads toggle, emoji status (read + write; see [docs/business-capabilities.md](docs/business-capabilities.md))
 - Proxy support like Telegram Desktop: SOCKS5, HTTP, MTProto, plus `t.me/proxy` / `t.me/socks` link import
 - Local HTTP API on `127.0.0.1` only, Bearer-token authenticated
 - CLI for one-shot commands (`whoami`, `chats`, `read`, `send`, `settings`, `proxy`, …)
 - Written in Go with [gotd/td](https://github.com/gotd/td) (v0.170.0, MTProto Layer 236)
 
-> GramAgent is not affiliated with Telegram. See
+> AgentGram is not affiliated with Telegram. See
 > [Telegram API Terms](#telegram-api-terms) below.
 
 ## Status
@@ -129,6 +143,7 @@ non-zero (except `status`, which always exits 0).
 | `send --chat X --text "..." [--reply-to N]` | Send a text message (optionally as a threaded reply) |
 | `send-photo --chat X --file /path/img.jpg [--caption "..."]` | Send a photo |
 | `send-video --chat X --file /path/video.mp4 [--caption "..."]` | Send a video (duration/resolution read from the MP4 header) |
+| `click --chat X --message-id N (--data-base64 B \| --data-text T)` | Press an inline callback button on a bot message |
 | `join <t.me/+HASH or HASH>` | Join a private channel/group via its invite link |
 | `allowlist [show]` / `allowlist add X` / `allowlist remove X` | Chat allowlist (empty = allow all) |
 | `proxy show` | Current user proxy setting (secrets masked) |
@@ -147,6 +162,42 @@ non-zero (except `status`, which always exits 0).
 | `settings-photo --file /path/img.jpg` | Set the profile photo |
 | `settings-photo-delete` | Delete the current profile photo |
 | `events [--limit N]` | Recent real-time events from `events.jsonl` |
+| `business` | Telegram Business snapshot (hours, location, greeting, away, intro) |
+| `business-timezones` | Timezones for opening hours |
+| `business-hours --timezone ID --spec "mon 09:00-18:00,..."` / `--clear` | Set or remove opening hours |
+| `business-location --address X [--lat N --long N]` / `--clear` | Set or remove the business location |
+| `business-greeting --shortcut-id N [--no-activity-days N] [recipient flags]` / `--clear` | Greeting automation |
+| `business-away --shortcut-id N --schedule always\|outside_work_hours\|custom [--start UNIX --end UNIX] [--offline-only]` / `--clear` | Away automation |
+| `business-intro --title X --description Y [--sticker-id N --sticker-hash N]` / `--clear` | Business introduction |
+| `business-links` | List business chat links |
+| `business-link-create --message X [--title Y]` | Create a business chat link |
+| `business-link-edit --slug S --message X [--title Y]` | Edit a business chat link |
+| `business-link-delete --slug S` | Delete a business chat link |
+| `business-link-resolve --slug S` | Open a business chat link |
+| `business-bots` | List connected business bots |
+| `business-bot-connect --bot @bot [--rights reply,read_messages\|all] [recipient flags]` | Connect a business bot / update its settings |
+| `business-bot-disconnect --bot @bot` | Disconnect a business bot |
+| `business-bot-pause --chat X [--resume]` | Pause or resume bot handling for a chat |
+| `business-bot-disable-peer --chat X` | Disconnect a chat from business bots |
+| `business-bot-confirm --bot @bot` | Confirm a bot connection request |
+| `business-ads --enabled true\|false` | Sponsored-messages toggle |
+| `business-folder-tags --enabled true\|false` | Folder tags toggle |
+| `business-emoji-status --document-id N` / `--clear` | Custom emoji status |
+| `quick-replies` | List quick-reply shortcuts |
+| `quick-reply-messages --shortcut-id N` | Messages stored in a shortcut |
+| `quick-reply-add (--shortcut NAME \| --shortcut-id N) --text "..."` | Add a text message to a shortcut |
+| `quick-reply-send --chat X --shortcut-id N [--ids 1,2]` | Send a shortcut to a chat |
+| `quick-reply-edit --shortcut-id N --id N --text "..."` | Edit a shortcut message |
+| `quick-reply-delete-messages --shortcut-id N --ids 1,2` | Delete shortcut messages |
+| `quick-reply-rename --shortcut-id N --name X` | Rename a shortcut |
+| `quick-reply-reorder --order 1,2,3` | Reorder shortcuts |
+| `quick-reply-delete --shortcut-id N` | Delete a shortcut |
+| `quick-reply-check --name X` | Check a shortcut name |
+
+Telegram Business coverage is mapped against the official surface in
+[docs/business-capabilities.md](docs/business-capabilities.md).
+Everything except connected bots needs Telegram Premium on the
+account (server-enforced).
 
 A `--chat` value can be a username (with or without `@`), a phone
 number, a `t.me/` link, or a numeric chat ID from the dialog list.
@@ -169,6 +220,7 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `POST /send` | Send a text message (optional `reply_to` for threaded replies) |
 | `POST /send-photo` | Send a photo from a local file |
 | `POST /send-video` | Send a video from a local file |
+| `POST /click` | Press an inline callback button on a bot message |
 | `POST /join` | Join a private channel/group via invite link or hash |
 | `GET /allowlist` / `POST /allowlist/add` / `POST /allowlist/remove` | Chat allowlist (empty = allow all) |
 | `GET /proxy` / `POST /proxy` | Show / set the user proxy (secrets masked) |
@@ -239,7 +291,7 @@ copied as one unit. Otherwise state splits between
   data directories are `0700`.
 - Chat allowlist (`allowlist.json`, `0600`): when non-empty, only the
   listed chats may be read from or sent to — enforced on `/read`,
-  `/send`, `/send-photo`, `/send-video` and the `/settings/block` and `/settings/unblock`
+  `/send`, `/send-photo`, `/send-video`, `/click` and the `/settings/block` and `/settings/unblock`
   writes, in the API and the CLI. Empty means allow all.
 - Audit log (`audit.jsonl`, `0600`): every mutating API/CLI action is
   appended as one JSON line (time, action, chat, result). Auto-read
@@ -267,7 +319,7 @@ cmd/gramagent/        CLI entrypoint (login, daemon, status, whoami, chats, read
 internal/audit/       append-only audit log (audit.jsonl, 0600)
 internal/config/      env + .env config, token generation (0600), proxy setting (proxy.json, 0600), auto-read flag, chat allowlist
 internal/session/     MTProto session file storage (0600), optional AES-256-GCM encryption at rest
-internal/client/      gotd wrapper: status, dialogs, history (marks read), send, threaded replies, send-photo, send-video, join via invite, settings, proxy dialers + link parser
+internal/client/      gotd wrapper: status, dialogs, history (marks read), send, threaded replies, send-photo, send-video, inline-button click, join via invite, settings, proxy dialers + link parser
 internal/auth/        phone-code login, QR login
 internal/api/         local HTTP API (127.0.0.1 only, Bearer token)
 internal/events/      real-time event sink (events.jsonl + ring buffer, stable IDs, dedup, cursor, survives restarts)
