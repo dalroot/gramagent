@@ -194,6 +194,10 @@ type ExportMessage struct {
 	GameLink                  string          `json:"game_link,omitempty"`
 	InvoiceInformation        *ExportInvoice  `json:"invoice_information,omitempty"`
 	Poll                      *ExportPoll     `json:"poll,omitempty"`
+	// Buttons is a GramAgent extension to the official schema: inline
+	// keyboard buttons with their callback data (base64), which the
+	// official Desktop export drops.
+	Buttons [][]Button `json:"buttons,omitempty"`
 }
 
 // exportMediaWarning strings are the official descriptions Desktop
@@ -887,6 +891,7 @@ func (e *exporter) convertMessage(ctx context.Context, msg *tg.Message) (ExportM
 	if msg.TTLPeriod > 0 {
 		em.SelfDestructPeriodSeconds = msg.TTLPeriod
 	}
+	em.Buttons = parseButtons(msg.ReplyMarkup)
 	if err := e.convertMedia(ctx, msg, &em); err != nil {
 		return ExportMessage{}, err
 	}
