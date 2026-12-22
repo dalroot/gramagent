@@ -12,6 +12,7 @@ package auth
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -20,12 +21,68 @@ import (
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/auth/qrlogin"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 	"github.com/skip2/go-qrcode"
 	"golang.org/x/term"
 )
 
-// PhoneLogin logs in with a phone number, SMS/Telegram code and an
-// optional 2FA password. All prompts are read from stdin.
+// describeSentCode renders how Telegram delivered the login code so the
+// operator knows where to look for it (in-app, SMS, call, ...).
+func describeSentCode(sentCode *tg.AuthSentCode) string {
+	if sentCode == nil {
+		return "unknown"
+	}
+	var via string
+	switch sentCode.Type.(type) {
+	case *tg.AuthSentCodeTypeApp:
+		via = "Telegram app"
+	case *tg.AuthSentCodeTypeSMS:
+		via = "SMS"
+	case *tg.AuthSentCodeTypeCall:
+		via = "phone call"
+	case *tg.AuthSentCodeTypeFlashCall:
+		via = "flash call"
+	case *tg.AuthSentCodeTypeMissedCall:
+		via = "missed call"
+	case *tg.AuthSentCodeTypeFragmentSMS:
+		via = "Fragment SMS"
+	case *tg.AuthSentCodeTypeFirebaseSMS:
+		via = "Firebase SMS"
+	case *tg.AuthSentCodeTypeEmailCode:
+		via = "email"
+	default:
+		via = fmt.Sprintf("%T", sentCode.Type)
+	}
+	if sentCode.Timeout > 0 {
+		via += fmt.Sprintf(" (resend available after %ds)", sentCode.Timeout)
+	}
+	return via
+}
+
+// describeCodeType renders a resend channel (tg.AuthCodeTypeClass).
+func describeCodeType(t tg.AuthCodeTypeClass) string {
+	switch t.(type) {
+	case *tg.AuthCodeTypeSMS:
+		return "SMS"
+	case *tg.AuthCodeTypeCall:
+		return "phone call"
+	case *tg.AuthCodeTypeFlashCall:
+		return "flash call"
+	case *tg.AuthCodeTypeMissedCall:
+		return "missed call"
+	case *tg.AuthCodeTypeFragmentSMS:
+		return "Fragment SMS"
+	default:
+		return fmt.Sprintf("%T", t)
+	}
+}
+
+// PhoneLogin logs in with a phone number and a login code, asking for
+// the 2FA password only when the account actually has one. It prints
+// how Telegram delivered the code and accepts "resend" at the code
+// prompt to re-deliver it through the next channel (usually SMS when
+// the first attempt went to another Telegram session). All prompts are
+// read from stdin.
 func PhoneLogin(ctx context.Context, c *telegram.Client, phone string) error {
 	if phone == "" {
 		var err error
@@ -39,23 +96,84 @@ func PhoneLogin(ctx context.Context, c *telegram.Client, phone string) error {
 		return fmt.Errorf("phone number is empty")
 	}
 
-	password, err := promptPassword("2FA password (leave empty if none): ")
-	if err != nil {
-		return err
+	s := auth.NewSession(c.Auth(), phone, auth.SessionOptions{})
+	st, err := s.Start(ctx)
+	for err == nil {
+		switch v := st.(type) {
+		case auth.Ready:
+			return nil
+		case auth.WaitCode:
+			fmt.Printf("Code sent via: %s\n", describeSentCode(v.SentCode))
+			if v.NextType != nil {
+				fmt.Printf("Type \"resend\" to resend via %s.\n", describeCodeType(v.NextType))
+			} else {
+				fmt.Println("Telegram offers no resend channel for this code.")
+			}
+			if !v.ResendAfter.IsZero() {
+				fmt.Printf("Resend available after: %s\n", v.ResendAfter.Format("15:04:05"))
+			}
+			code, perr := promptLine("Login code: ")
+			if perr != nil {
+				return perr
+			}
+			code = strings.TrimSpace(code)
+			if strings.EqualFold(code, "resend") {
+				st, err = s.Resend(ctx, "")
+				if errors.Is(err, auth.ErrCannotResend) {
+					fmt.Println("Cannot resend yet, wait for the timeout.")
+					err = nil
+				}
+				continue
+			}
+			st, err = s.Code(ctx, code)
+			switch {
+			case tgerr.Is(err, "PHONE_CODE_INVALID"):
+				fmt.Println("Wrong code, try again.")
+				err = nil
+			case tgerr.Is(err, "PHONE_CODE_EXPIRED"):
+				fmt.Println("Code expired, type \"resend\" for a new one.")
+				err = nil
+			}
+		case auth.WaitPassword:
+			pw, perr := promptPassword("2FA password: ")
+			if perr != nil {
+				return perr
+			}
+			st, err = s.Password(ctx, auth.PasswordHashFor([]byte(pw)))
+			if tgerr.Is(err, "PASSWORD_HASH_INVALID") {
+				fmt.Println("Wrong password, try again.")
+				err = nil
+			}
+		case auth.WaitRegistration:
+			fmt.Println("This number is not registered yet; creating a new account.")
+			first, perr := promptLine("First name: ")
+			if perr != nil {
+				return perr
+			}
+			last, perr := promptLine("Last name (optional): ")
+			if perr != nil {
+				return perr
+			}
+			st, err = s.SignUp(ctx, strings.TrimSpace(first), strings.TrimSpace(last))
+		case auth.WaitEmailAddress:
+			email, perr := promptLine("Email to bind to this account: ")
+			if perr != nil {
+				return perr
+			}
+			st, err = s.SetEmail(ctx, strings.TrimSpace(email))
+		case auth.WaitEmailCode:
+			code, perr := promptLine(fmt.Sprintf("Code sent to %s: ", v.Pattern))
+			if perr != nil {
+				return perr
+			}
+			st, err = s.EmailCode(ctx, strings.TrimSpace(code))
+		case auth.WaitPayment:
+			return fmt.Errorf("server requires a payment before sending the code")
+		default:
+			return fmt.Errorf("unexpected sign-in state %T", st)
+		}
 	}
-
-	codePrompt := func(ctx context.Context, sentCode *tg.AuthSentCode) (string, error) {
-		return promptLine("Login code: ")
-	}
-
-	flow := auth.NewFlow(
-		auth.Constant(phone, password, auth.CodeAuthenticatorFunc(codePrompt)),
-		auth.SendCodeOptions{},
-	)
-	if err := flow.Run(ctx, c.Auth()); err != nil {
-		return fmt.Errorf("login failed: %w", err)
-	}
-	return nil
+	return fmt.Errorf("login failed: %w", err)
 }
 
 // QRLogin logs in with a QR code. It prints a login URL; scan it from a

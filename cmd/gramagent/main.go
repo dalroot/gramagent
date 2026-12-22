@@ -92,12 +92,18 @@ func main() {
 		err = cmdExport(args)
 	case "download":
 		err = cmdDownload(args)
+	case "edit":
+		err = cmdEdit(os.Args[2:])
 	case "send":
 		err = cmdSend(args)
 	case "send-photo":
 		err = cmdSendPhoto(args)
 	case "send-video":
 		err = cmdSendVideo(args)
+	case "send-file":
+		err = cmdSendFile(args)
+	case "create-sticker-pack":
+		err = cmdCreateStickerPack(args)
 	case "send-voice":
 		err = cmdSendVoice(args)
 	case "click":
@@ -108,6 +114,22 @@ func main() {
 		err = cmdJoinPublic(args)
 	case "create-channel":
 		err = cmdCreateChannel(args)
+	case "create-group":
+		err = cmdCreateGroup(args)
+	case "channel-photo":
+		err = cmdChannelPhoto(args)
+	case "invite-to-channel":
+		err = cmdInviteToChannel(args)
+	case "invite-link":
+		err = cmdInviteLink(args)
+	case "pin":
+		err = cmdPin(args)
+	case "check-usernames":
+		err = cmdCheckUsernames(args)
+	case "channel-username":
+		err = cmdChannelUsername(args)
+	case "clean-old-photos":
+		err = cmdCleanOldPhotos(args)
 	case "promote":
 		err = cmdPromote(args)
 	case "admins":
@@ -206,6 +228,34 @@ func main() {
 		err = cmdQuickReplyCheck(args)
 	case "events":
 		err = cmdEvents(args)
+	case "cleanup-joins":
+		err = cmdCleanupJoins(args)
+	case "delete-history":
+		err = cmdDeleteHistory(args)
+	case "delete-messages":
+		err = cmdDeleteMessages(args)
+	case "cleanup-deleted":
+		err = cmdCleanupDeleted(args)
+	case "cleanup-bots":
+		err = cmdCleanupBots(args)
+	case "folders":
+		err = cmdFolders(args)
+	case "folder-create":
+		err = cmdFolderCreate(args)
+	case "folder-add":
+		err = cmdFolderPeers(args, true)
+	case "folder-remove":
+		err = cmdFolderPeers(args, false)
+	case "folder-delete":
+		err = cmdFolderDelete(args)
+	case "folders-suggested":
+		err = cmdFoldersSuggested(args)
+	case "channels-audit":
+		err = cmdChannelsAudit(args)
+	case "leave-channels":
+		err = cmdLeaveChannels(args)
+	case "leave-channel":
+		err = cmdLeaveChannel(args)
 	default:
 		fmt.Fprintf(os.Stderr, "gramagent: unknown command %q\n\n", cmd)
 		usage()
@@ -247,6 +297,12 @@ Commands:
                        send a photo (JSON)
   send-video --chat X --file /path/video.mp4 [--caption "..."]
                        send a video (JSON)
+  send-file --chat X --file /path/file.zip [--caption "..."]
+                       send a file as a document, original bytes (JSON)
+  create-sticker-pack --title T --short-name S --manifest pack.json [--send-to me]
+                       create a sticker pack from a JSON manifest of
+                       {name,file,emoji} items; optionally send every
+                       sticker to a chat (JSON)
   send-voice --chat X --file /path/voice.ogg [--caption "..."]
                        send a voice message (JSON)
   click --chat X --message-id N (--data-base64 B | --data-text T)
@@ -349,6 +405,44 @@ Commands:
   quick-reply-check --name X
                        check a shortcut name (JSON)
   events [--limit N]   show recent real-time events (JSON)
+  cleanup-joins [--dry-run] [--limit N] [--delay-ms N]
+                       delete "contact joined Telegram" dialogs:
+                       verify each history, delete join-only
+                       dialogs whole and join messages elsewhere,
+                       spaced and resumable (JSON report)
+  delete-history --chat X [--revoke]
+                       delete a chat's whole history and dialog (JSON)
+  delete-messages --chat X --ids 1,2 [--revoke]
+                       delete messages by ID (JSON)
+  cleanup-deleted [--dry-run] [--limit N] [--delay-ms N]
+                       remove dialogs with deleted accounts;
+                       each is re-verified before removal (JSON)
+  cleanup-bots [--dry-run] [--limit N] [--delay-ms N]
+                       [--exclude id,id]
+                       block bots so they cannot message, then
+                       delete their dialogs (JSON report)
+  folders              list chat folders (JSON)
+  folder-create --title X [--chats id,id] [--emoticon E]
+                       [--groups] [--broadcasts] [--bots]
+                       [--contacts] [--non-contacts]
+                       [--exclude-muted] [--exclude-read]
+                       [--exclude-archived]
+                       create a chat folder (JSON)
+  folder-add --id N --chats id,id
+                       add chats to a folder (JSON)
+  folder-remove --id N --chats id,id
+                       remove chats from a folder (JSON)
+  folder-delete --id N delete a folder, chats stay (JSON)
+  folders-suggested    Telegram's suggested folders (JSON)
+  channels-audit       list channels/groups with the account's
+                       verified role in each (JSON)
+  leave-channels [--dry-run] [--limit N] [--delay-ms N]
+                       [--include-admin] [--include-private]
+                       [--include-groups]
+                       leave channels the account does not own;
+                       owned channels are never left (JSON report)
+  leave-channel --chat X
+                       leave one channel or group (JSON)
 
 Configuration (environment):
   GRAMAGENT_APP_ID     Telegram api_id (optional: built-in default)
@@ -602,6 +696,560 @@ func cmdRead(args []string) error {
 	return nil
 }
 
+// cmdCleanupJoins deletes "contact joined Telegram" clutter. It
+// scans every dialog, verifies each candidate history without
+// marking it read, then deletes calmly with spacing. Progress lines
+// go to stderr; the JSON report goes to stdout.
+func cmdCleanupJoins(args []string) error {
+	fs := flag.NewFlagSet("cleanup-joins", flag.ContinueOnError)
+	dryRun := fs.Bool("dry-run", false, "scan and verify only, delete nothing")
+	limit := fs.Int("limit", 0, "max dialogs to delete (0 = all)")
+	delayMs := fs.Int("delay-ms", 2500, "pause between dialogs in milliseconds")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	allowlist, err := config.LoadAllowlist(cfg.AllowlistPath)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	report, err := c.CleanupJoins(ctx, client.JoinCleanupOptions{
+		DryRun: *dryRun,
+		Limit:  *limit,
+		Delay:  time.Duration(*delayMs) * time.Millisecond,
+		Allow: func(id int64) bool {
+			return allowlist.Allows(id, strconv.FormatInt(id, 10))
+		},
+		Progress: func(line string) {
+			fmt.Fprintln(os.Stderr, "cleanup-joins:", line)
+		},
+	})
+	for _, item := range report.Items {
+		if item.Mode == "delete_history" || item.Mode == "delete_messages" {
+			auditCLI(cfg, "cleanup-joins", strconv.FormatInt(item.ChatID, 10), "ok",
+				fmt.Sprintf("mode=%s join=%d total=%d", item.Mode, item.JoinMessages, item.TotalMessages))
+		}
+	}
+	printJSON(map[string]any{"ok": err == nil, "report": report})
+	return err
+}
+
+// cmdDeleteHistory deletes a chat's whole history and dialog.
+func cmdDeleteHistory(args []string) error {
+	fs := flag.NewFlagSet("delete-history", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat username, phone, t.me link or numeric chat ID")
+	revoke := fs.Bool("revoke", false, "delete for all participants where Telegram allows it")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*chat) == "" {
+		return fmt.Errorf("delete-history: --chat is required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		return err
+	}
+	if err := c.DeleteHistory(ctx, *chat, *revoke); err != nil {
+		auditCLI(cfg, "delete-history", *chat, "error", err.Error())
+		return err
+	}
+	auditCLI(cfg, "delete-history", *chat, "ok", fmt.Sprintf("revoke=%v", *revoke))
+	printJSON(map[string]any{"ok": true, "chat": *chat, "deleted_history": true})
+	return nil
+}
+
+// cmdDeleteMessages deletes messages by ID.
+func cmdDeleteMessages(args []string) error {
+	fs := flag.NewFlagSet("delete-messages", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat username, phone, t.me link or numeric chat ID")
+	idsFlag := fs.String("ids", "", "comma-separated message IDs")
+	revoke := fs.Bool("revoke", false, "delete for all participants where Telegram allows it")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*chat) == "" {
+		return fmt.Errorf("delete-messages: --chat is required")
+	}
+	var ids []int
+	for _, part := range strings.Split(*idsFlag, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return fmt.Errorf("delete-messages: invalid message ID %q", part)
+		}
+		ids = append(ids, n)
+	}
+	if len(ids) == 0 {
+		return fmt.Errorf("delete-messages: --ids is required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		return err
+	}
+	if err := c.DeleteMessages(ctx, *chat, ids, *revoke); err != nil {
+		auditCLI(cfg, "delete-messages", *chat, "error", err.Error())
+		return err
+	}
+	auditCLI(cfg, "delete-messages", *chat, "ok", fmt.Sprintf("ids=%v revoke=%v", ids, *revoke))
+	printJSON(map[string]any{"ok": true, "chat": *chat, "deleted_ids": ids})
+	return nil
+}
+
+// cmdCleanupDeleted removes dialogs with deleted accounts.
+func cmdCleanupDeleted(args []string) error {
+	fs := flag.NewFlagSet("cleanup-deleted", flag.ContinueOnError)
+	dryRun := fs.Bool("dry-run", false, "scan and plan only, delete nothing")
+	limit := fs.Int("limit", 0, "max dialogs to delete (0 = all)")
+	delayMs := fs.Int("delay-ms", 2500, "pause between dialogs in milliseconds")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	allowlist, err := config.LoadAllowlist(cfg.AllowlistPath)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	report, err := c.CleanupDeletedAccounts(ctx, client.DeletedCleanupOptions{
+		DryRun: *dryRun,
+		Limit:  *limit,
+		Delay:  time.Duration(*delayMs) * time.Millisecond,
+		Allow: func(id int64) bool {
+			return allowlist.Allows(id, strconv.FormatInt(id, 10))
+		},
+		Progress: func(line string) {
+			fmt.Fprintln(os.Stderr, "cleanup-deleted:", line)
+		},
+	})
+	for _, item := range report.Items {
+		if item.Mode == "deleted" {
+			auditCLI(cfg, "cleanup-deleted", strconv.FormatInt(item.ChatID, 10), "ok", "deleted account dialog removed")
+		}
+	}
+	printJSON(map[string]any{"ok": err == nil, "report": report})
+	return err
+}
+
+// cmdCleanupBots blocks bots and deletes their dialogs.
+func cmdCleanupBots(args []string) error {
+	fs := flag.NewFlagSet("cleanup-bots", flag.ContinueOnError)
+	dryRun := fs.Bool("dry-run", false, "scan and plan only, stop nothing")
+	limit := fs.Int("limit", 0, "max bots to stop (0 = all)")
+	delayMs := fs.Int("delay-ms", 2500, "pause between bots in milliseconds")
+	excludeFlag := fs.String("exclude", "", "comma-separated bot IDs to never stop")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	excludeIDs := map[int64]bool{}
+	for _, part := range strings.Split(*excludeFlag, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(part, 10, 64)
+		if err != nil {
+			return fmt.Errorf("cleanup-bots: invalid --exclude ID %q", part)
+		}
+		excludeIDs[n] = true
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	allowlist, err := config.LoadAllowlist(cfg.AllowlistPath)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	report, err := c.CleanupBots(ctx, client.BotsCleanupOptions{
+		DryRun:     *dryRun,
+		Limit:      *limit,
+		Delay:      time.Duration(*delayMs) * time.Millisecond,
+		ExcludeIDs: excludeIDs,
+		Allow: func(id int64) bool {
+			return allowlist.Allows(id, strconv.FormatInt(id, 10))
+		},
+		Progress: func(line string) {
+			fmt.Fprintln(os.Stderr, "cleanup-bots:", line)
+		},
+	})
+	for _, item := range report.Items {
+		if item.Mode == "stopped" {
+			auditCLI(cfg, "cleanup-bots", strconv.FormatInt(item.ChatID, 10), "ok",
+				fmt.Sprintf("blocked + dialog deleted title=%s", item.Title))
+		}
+	}
+	printJSON(map[string]any{"ok": err == nil, "report": report})
+	return err
+}
+
+// cmdFolders lists chat folders.
+func cmdFolders(args []string) error {
+	fs := flag.NewFlagSet("folders", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	folders, tags, err := c.Folders(ctx)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "tags_enabled": tags, "folders": folders})
+	return nil
+}
+
+// cmdFolderCreate creates a chat folder.
+func cmdFolderCreate(args []string) error {
+	fs := flag.NewFlagSet("folder-create", flag.ContinueOnError)
+	title := fs.String("title", "", "folder title (max 12 characters)")
+	chatsFlag := fs.String("chats", "", "comma-separated chat IDs to include")
+	emoticon := fs.String("emoticon", "", "folder icon emoji")
+	groups := fs.Bool("groups", false, "include all groups")
+	broadcasts := fs.Bool("broadcasts", false, "include all channels")
+	bots := fs.Bool("bots", false, "include all bots")
+	contacts := fs.Bool("contacts", false, "include all contacts")
+	nonContacts := fs.Bool("non-contacts", false, "include all non-contacts")
+	excludeMuted := fs.Bool("exclude-muted", false, "exclude muted chats")
+	excludeRead := fs.Bool("exclude-read", false, "exclude read chats")
+	excludeArchived := fs.Bool("exclude-archived", false, "exclude archived chats")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	chatIDs, err := parseIDList(*chatsFlag)
+	if err != nil {
+		return fmt.Errorf("folder-create: %w", err)
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	folder, err := c.CreateFolder(ctx, *title, *emoticon, chatIDs, client.FolderFlags{
+		Contacts: *contacts, NonContacts: *nonContacts, Groups: *groups,
+		Broadcasts: *broadcasts, Bots: *bots, ExcludeMuted: *excludeMuted,
+		ExcludeRead: *excludeRead, ExcludeArchived: *excludeArchived,
+	})
+	if err != nil {
+		auditCLI(cfg, "folder-create", *title, "error", err.Error())
+		return err
+	}
+	auditCLI(cfg, "folder-create", *title, "ok", fmt.Sprintf("id=%d chats=%d", folder.ID, len(folder.Included)))
+	printJSON(map[string]any{"ok": true, "folder": folder})
+	return nil
+}
+
+// cmdFolderPeers adds or removes chats in a folder.
+func cmdFolderPeers(args []string, add bool) error {
+	name := "folder-remove"
+	if add {
+		name = "folder-add"
+	}
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	id := fs.Int("id", 0, "folder ID")
+	chatsFlag := fs.String("chats", "", "comma-separated chat IDs")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *id <= 0 {
+		return fmt.Errorf("%s: --id is required", name)
+	}
+	chatIDs, err := parseIDList(*chatsFlag)
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	if len(chatIDs) == 0 {
+		return fmt.Errorf("%s: --chats is required", name)
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	var folder client.FolderInfo
+	if add {
+		folder, err = c.SetFolderPeers(ctx, *id, chatIDs, nil)
+	} else {
+		folder, err = c.SetFolderPeers(ctx, *id, nil, chatIDs)
+	}
+	if err != nil {
+		auditCLI(cfg, name, strconv.Itoa(*id), "error", err.Error())
+		return err
+	}
+	auditCLI(cfg, name, strconv.Itoa(*id), "ok", fmt.Sprintf("chats=%d", len(folder.Included)))
+	printJSON(map[string]any{"ok": true, "folder": folder})
+	return nil
+}
+
+// cmdFolderDelete deletes a chat folder.
+func cmdFolderDelete(args []string) error {
+	fs := flag.NewFlagSet("folder-delete", flag.ContinueOnError)
+	id := fs.Int("id", 0, "folder ID")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *id <= 0 {
+		return fmt.Errorf("folder-delete: --id is required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.DeleteFolder(ctx, *id); err != nil {
+		auditCLI(cfg, "folder-delete", strconv.Itoa(*id), "error", err.Error())
+		return err
+	}
+	auditCLI(cfg, "folder-delete", strconv.Itoa(*id), "ok", "")
+	printJSON(map[string]any{"ok": true, "deleted": *id})
+	return nil
+}
+
+// cmdFoldersSuggested lists Telegram's suggested folders.
+func cmdFoldersSuggested(args []string) error {
+	fs := flag.NewFlagSet("folders-suggested", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	suggested, err := c.SuggestedFolders(ctx)
+	if err != nil {
+		return err
+	}
+	printJSON(map[string]any{"ok": true, "suggested": suggested})
+	return nil
+}
+
+// cmdChannelsAudit lists channels/groups with verified roles.
+func cmdChannelsAudit(args []string) error {
+	fs := flag.NewFlagSet("channels-audit", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	channels, total, err := c.ChannelsAudit(ctx)
+	if err != nil {
+		return err
+	}
+	byRole := map[string]int{}
+	byKind := map[string]int{}
+	for _, ch := range channels {
+		byRole[ch.Role]++
+		byKind[ch.Kind]++
+	}
+	printJSON(map[string]any{
+		"ok": true, "total_dialogs": total, "channels": channels,
+		"by_role": byRole, "by_kind": byKind,
+	})
+	return nil
+}
+
+// cmdLeaveChannels leaves channels the account does not own.
+func cmdLeaveChannels(args []string) error {
+	fs := flag.NewFlagSet("leave-channels", flag.ContinueOnError)
+	dryRun := fs.Bool("dry-run", false, "audit and plan only, leave nothing")
+	limit := fs.Int("limit", 0, "max channels to leave (0 = all in scope)")
+	delayMs := fs.Int("delay-ms", 2500, "pause between channels in milliseconds")
+	includeAdmin := fs.Bool("include-admin", false, "also leave channels where the account is admin")
+	includePrivate := fs.Bool("include-private", false, "also leave private channels/groups")
+	includeGroups := fs.Bool("include-groups", false, "also leave basic groups")
+	excludeFlag := fs.String("exclude", "", "comma-separated chat IDs to never leave")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	excludeIDs := map[int64]bool{}
+	for _, part := range strings.Split(*excludeFlag, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(part, 10, 64)
+		if err != nil {
+			return fmt.Errorf("leave-channels: invalid --exclude ID %q", part)
+		}
+		excludeIDs[n] = true
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	allowlist, err := config.LoadAllowlist(cfg.AllowlistPath)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	report, err := c.LeaveChannels(ctx, client.LeaveChannelsOptions{
+		DryRun:         *dryRun,
+		Limit:          *limit,
+		Delay:          time.Duration(*delayMs) * time.Millisecond,
+		IncludeAdmin:   *includeAdmin,
+		IncludePrivate: *includePrivate,
+		IncludeGroups:  *includeGroups,
+		ExcludeIDs:     excludeIDs,
+		Allow: func(id int64) bool {
+			return allowlist.Allows(id, strconv.FormatInt(id, 10))
+		},
+		Progress: func(line string) {
+			fmt.Fprintln(os.Stderr, "leave-channels:", line)
+		},
+	})
+	for _, item := range report.Items {
+		if item.Mode == "left" {
+			auditCLI(cfg, "leave-channels", strconv.FormatInt(item.ChatID, 10), "ok",
+				fmt.Sprintf("kind=%s role=%s title=%s", item.Kind, item.Role, item.Title))
+		}
+	}
+	printJSON(map[string]any{"ok": err == nil, "report": report})
+	return err
+}
+
+// cmdLeaveChannel leaves one channel or group.
+func cmdLeaveChannel(args []string) error {
+	fs := flag.NewFlagSet("leave-channel", flag.ContinueOnError)
+	chat := fs.String("chat", "", "channel username, t.me link or numeric chat ID")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*chat) == "" {
+		return fmt.Errorf("leave-channel: --chat is required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		return err
+	}
+	if err := c.LeaveChannel(ctx, *chat); err != nil {
+		auditCLI(cfg, "leave-channel", *chat, "error", err.Error())
+		return err
+	}
+	auditCLI(cfg, "leave-channel", *chat, "ok", "")
+	printJSON(map[string]any{"ok": true, "chat": *chat, "left": true})
+	return nil
+}
+
 // cmdExport exports a chat in the official Telegram Desktop format
 // (result.json and/or messages.html with media files), or --format
 // legacy for the old GramAgent JSON array.
@@ -848,6 +1496,48 @@ func cmdSend(args []string) error {
 	return nil
 }
 
+func cmdEdit(args []string) error {
+	fs := flag.NewFlagSet("edit", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat username, phone or t.me link")
+	msgID := fs.Int("message-id", 0, "message ID to edit")
+	text := fs.String("text", "", "new message text")
+	textFile := fs.String("text-file", "", "read message text from this file instead of -text")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if *textFile != "" {
+		data, err := os.ReadFile(*textFile)
+		if err != nil {
+			return err
+		}
+		*text = string(data)
+	}
+	if strings.TrimSpace(*chat) == "" || *msgID == 0 || strings.TrimSpace(*text) == "" {
+		return fmt.Errorf("edit: --chat, --message-id and --text are required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), oneShotTimeout)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		auditCLI(cfg, "edit", *chat, "error: not in allowlist", "")
+		return err
+	}
+	if err := c.EditRich(ctx, *chat, *msgID, *text); err != nil {
+		auditCLI(cfg, "edit", *chat, "error: "+err.Error(), "")
+		return err
+	}
+	auditCLI(cfg, "edit", *chat, "ok", fmt.Sprintf("message_id=%d", *msgID))
+	printJSON(map[string]any{"ok": true, "message_id": *msgID})
+	return nil
+}
+
 // cmdSendPhoto sends a photo. Usage:
 // send-photo --chat X --file /path/img.jpg [--caption "..."]
 func cmdSendPhoto(args []string) error {
@@ -920,6 +1610,88 @@ func cmdSendVideo(args []string) error {
 	}
 	auditCLI(cfg, "send-video", *chat, "ok", *file)
 	printJSON(map[string]any{"ok": true, "message_id": id})
+	return nil
+}
+
+// cmdSendFile sends a file as a document, preserving the original
+// bytes. Usage:
+// send-file --chat X --file /path/file.zip [--caption "..."]
+// The 10-minute timeout covers large uploads on slow links.
+func cmdSendFile(args []string) error {
+	fs := flag.NewFlagSet("send-file", flag.ContinueOnError)
+	chat := fs.String("chat", "", "chat username, phone, t.me link, numeric chat ID, or 'me' for Saved Messages")
+	file := fs.String("file", "", "local file to send as a document")
+	caption := fs.String("caption", "", "file caption")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*chat) == "" || strings.TrimSpace(*file) == "" {
+		return fmt.Errorf("send-file: --chat and --file are required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := checkAllowedCLI(ctx, c, cfg, *chat); err != nil {
+		auditCLI(cfg, "send-file", *chat, "error: not in allowlist", *file)
+		return err
+	}
+	id, err := c.SendFile(ctx, *chat, *file, *caption)
+	if err != nil {
+		auditCLI(cfg, "send-file", *chat, "error: "+err.Error(), *file)
+		return err
+	}
+	auditCLI(cfg, "send-file", *chat, "ok", *file)
+	printJSON(map[string]any{"ok": true, "message_id": id})
+	return nil
+}
+
+// cmdCreateStickerPack creates a sticker set from a JSON manifest
+// ([{"name":"wave","file":"/abs/jolly-wave.webm","emoji":"👋"}]) and
+// optionally sends every sticker to a chat as a real sticker.
+func cmdCreateStickerPack(args []string) error {
+	fs := flag.NewFlagSet("create-sticker-pack", flag.ContinueOnError)
+	title := fs.String("title", "", "sticker pack title")
+	shortName := fs.String("short-name", "", "sticker pack short name (letters, digits, underscores)")
+	manifest := fs.String("manifest", "", "JSON manifest file with name/file/emoji items")
+	sendTo := fs.String("send-to", "", "chat to send every sticker to ('me' for Saved Messages)")
+	fs.SetOutput(os.Stderr)
+	_ = fs.Parse(args)
+	if strings.TrimSpace(*title) == "" || strings.TrimSpace(*shortName) == "" || strings.TrimSpace(*manifest) == "" {
+		return fmt.Errorf("create-sticker-pack: --title, --short-name and --manifest are required")
+	}
+	raw, err := os.ReadFile(*manifest)
+	if err != nil {
+		return err
+	}
+	var items []client.StickerPackItem
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return fmt.Errorf("parse manifest: %w", err)
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	res, err := c.CreateStickerPack(ctx, *title, *shortName, items, *sendTo)
+	if err != nil {
+		auditCLI(cfg, "create-sticker-pack", *sendTo, "error: "+err.Error(), *shortName)
+		return err
+	}
+	auditCLI(cfg, "create-sticker-pack", *sendTo, "ok", res.ShortName)
+	printJSON(map[string]any{"ok": true, "result": res})
 	return nil
 }
 
@@ -1092,6 +1864,201 @@ func cmdCreateChannel(args []string) error {
 	}
 	auditCLI(cfg, "create-channel", strconv.FormatInt(id, 10), "ok", title)
 	printJSON(map[string]any{"ok": true, "chat_id": id, "title": title})
+	return nil
+}
+
+// cmdCreateGroup creates a private supergroup.
+// Usage: create-group <title> [about]
+func cmdCreateGroup(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("create-group: a title is required (create-group <title> [about])")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	about := ""
+	if len(args) > 1 {
+		about = args[1]
+	}
+	id, title, err := c.CreateGroup(ctx, args[0], about)
+	if err != nil {
+		auditCLI(cfg, "create-group", args[0], "error: "+err.Error(), "")
+		return err
+	}
+	auditCLI(cfg, "create-group", strconv.FormatInt(id, 10), "ok", title)
+	printJSON(map[string]any{"ok": true, "chat_id": id, "title": title})
+	return nil
+}
+
+// cmdChannelPhoto sets a channel/group photo.
+// Usage: channel-photo <chat> <file>
+func cmdChannelPhoto(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("channel-photo: chat and file are required (channel-photo <chat> <file>)")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.SetChannelPhoto(ctx, args[0], args[1]); err != nil {
+		auditCLI(cfg, "channel-photo", args[0], "error: "+err.Error(), "")
+		return err
+	}
+	auditCLI(cfg, "channel-photo", args[0], "ok", "")
+	printJSON(map[string]any{"ok": true, "chat": args[0]})
+	return nil
+}
+
+// cmdInviteToChannel adds users/bots to a channel/group.
+// Usage: invite-to-channel <chat> <user> [user...]
+func cmdInviteToChannel(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("invite-to-channel: chat and user are required (invite-to-channel <chat> <user>...)")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.InviteToChannel(ctx, args[0], args[1:]); err != nil {
+		auditCLI(cfg, "invite-to-channel", args[0], "error: "+err.Error(), "")
+		return err
+	}
+	auditCLI(cfg, "invite-to-channel", args[0], "ok", "")
+	printJSON(map[string]any{"ok": true, "chat": args[0], "users": args[1:]})
+	return nil
+}
+
+// cmdInviteLink exports a private invite link.
+// Usage: invite-link <chat> [title]
+func cmdInviteLink(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("invite-link: a chat is required (invite-link <chat> [title])")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	title := ""
+	if len(args) > 1 {
+		title = args[1]
+	}
+	link, err := c.ExportInviteLink(ctx, args[0], title)
+	if err != nil {
+		auditCLI(cfg, "invite-link", args[0], "error: "+err.Error(), "")
+		return err
+	}
+	auditCLI(cfg, "invite-link", args[0], "ok", "")
+	printJSON(map[string]any{"ok": true, "chat": args[0], "link": link})
+	return nil
+}
+
+// cmdPin pins a message.
+// Usage: pin <chat> <message-id>
+func cmdPin(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("pin: chat and message id are required (pin <chat> <message-id>)")
+	}
+	mid, err := strconv.Atoi(args[1])
+	if err != nil {
+		return fmt.Errorf("pin: bad message id %q", args[1])
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.PinMessage(ctx, args[0], mid); err != nil {
+		auditCLI(cfg, "pin", args[0], "error: "+err.Error(), args[1])
+		return err
+	}
+	auditCLI(cfg, "pin", args[0], "ok", args[1])
+	printJSON(map[string]any{"ok": true, "chat": args[0], "message_id": mid})
+	return nil
+}
+
+// cmdCheckUsernames reports taken/free for usernames, claiming nothing.
+// Usage: check-usernames <name> [name...]
+func cmdCheckUsernames(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("check-usernames: at least one username is required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	results := make([]any, 0, len(args))
+	for _, name := range args {
+		results = append(results, c.CheckUsername(ctx, name))
+	}
+	printJSON(map[string]any{"ok": true, "results": results})
+	return nil
+}
+
+// cmdChannelUsername claims a public username for a channel/group.
+// Usage: channel-username <chat> <username>
+func cmdChannelUsername(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("channel-username: chat and username are required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.SetChannelUsername(ctx, args[0], args[1]); err != nil {
+		auditCLI(cfg, "channel-username", args[0], "error: "+err.Error(), args[1])
+		return err
+	}
+	auditCLI(cfg, "channel-username", args[0], "ok", args[1])
+	printJSON(map[string]any{"ok": true, "chat": args[0], "username": args[1]})
 	return nil
 }
 
@@ -2779,4 +3746,31 @@ func parseIntList(s string) ([]int, error) {
 		out = append(out, n)
 	}
 	return out, nil
+}
+
+// cmdCleanOldPhotos deletes old profile photos of a user/bot, keeping newest.
+// Usage: clean-old-photos <username>
+func cmdCleanOldPhotos(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("clean-old-photos: username required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	kept, deleted, err := c.DeleteOldUserPhotos(ctx, args[0])
+	if err != nil {
+		auditCLI(cfg, "clean-old-photos", args[0], "error: "+err.Error(), "")
+		return err
+	}
+	auditCLI(cfg, "clean-old-photos", args[0], "ok", "")
+	printJSON(map[string]any{"ok": true, "user": args[0], "kept": kept, "deleted": deleted})
+	return nil
 }
