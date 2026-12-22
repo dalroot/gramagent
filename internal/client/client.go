@@ -18,6 +18,7 @@ import (
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/message"
+	"github.com/gotd/td/telegram/message/entity"
 	"github.com/gotd/td/telegram/message/styling"
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
@@ -160,6 +161,10 @@ type Dialog struct {
 	LastMessageID   int    `json:"last_message_id,omitempty"`
 	LastMessageText string `json:"last_message_text,omitempty"`
 	LastMessageDate int64  `json:"last_message_date,omitempty"`
+	// LastMessageAction is the service action of the top message
+	// (e.g. "joined_telegram") when the top message is a service
+	// message; empty for ordinary messages.
+	LastMessageAction string `json:"last_message_action,omitempty"`
 }
 
 // Button is one inline/reply keyboard button attached to a message.
@@ -360,33 +365,116 @@ func isPrintableText(data []byte) bool {
 }
 
 // Dialogs lists the most recent dialogs, newest first.
+// dialogWithPeer is a Dialog plus the input peer that addresses it,
+// built from the entities of the same GetDialogs page (which carry
+// the access hashes). peer is nil when the page did not carry the
+// entity for the dialog.
+type dialogWithPeer struct {
+	Dialog
+	peer    tg.InputPeerClass
+	channel *tg.Channel
+	chat    *tg.Chat
+	user    *tg.User
+}
+
+// dialogPage is one parsed GetDialogs page plus the offset that
+// fetches the next page.
+type dialogPage struct {
+	dialogs  []dialogWithPeer
+	count    int // total dialogs on the account, when Telegram reports it
+	nextDate int
+	nextID   int
+	nextPeer tg.InputPeerClass
+	hasNext  bool
+	rawCount int // dialogs in the raw page, before parsing skips
+}
+
+// Dialogs returns up to limit dialogs, paging through GetDialogs
+// (Telegram caps one request at 100) until the limit is reached or
+// the dialog list is exhausted.
 func (c *Client) Dialogs(ctx context.Context, limit int) ([]Dialog, error) {
 	if limit <= 0 {
 		limit = 20
 	}
-	res, err := c.api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
-		Limit:      limit,
-		OffsetPeer: &tg.InputPeerEmpty{},
-	})
+	all, _, err := c.allDialogs(ctx, limit)
 	if err != nil {
 		return nil, err
 	}
-	return parseDialogs(res), nil
+	out := make([]Dialog, 0, len(all))
+	for _, d := range all {
+		out = append(out, d.Dialog)
+	}
+	return out, nil
 }
 
-func parseDialogs(res tg.MessagesDialogsClass) []Dialog {
+// allDialogs pages through the whole dialog list. max > 0 stops
+// once max dialogs are collected. It returns the dialogs and the
+// total dialog count Telegram reported (0 when unreported).
+func (c *Client) allDialogs(ctx context.Context, max int) ([]dialogWithPeer, int, error) {
+	var out []dialogWithPeer
+	seen := make(map[string]bool)
+	total := 0
+	offsetDate, offsetID := 0, 0
+	var offsetPeer tg.InputPeerClass = &tg.InputPeerEmpty{}
+	for page := 0; page < 500; page++ {
+		p, err := c.dialogsPage(ctx, offsetDate, offsetID, offsetPeer)
+		if err != nil {
+			return out, total, err
+		}
+		if p.count > 0 {
+			total = p.count
+		}
+		for _, d := range p.dialogs {
+			key := d.Type + ":" + strconv.FormatInt(d.ID, 10)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, d)
+		}
+		if max > 0 && len(out) >= max {
+			return out[:max], total, nil
+		}
+		if total > 0 && len(out) >= total {
+			break
+		}
+		if !p.hasNext || p.rawCount == 0 {
+			break
+		}
+		offsetDate, offsetID, offsetPeer = p.nextDate, p.nextID, p.nextPeer
+	}
+	return out, total, nil
+}
+
+func (c *Client) dialogsPage(ctx context.Context, offsetDate, offsetID int, offsetPeer tg.InputPeerClass) (dialogPage, error) {
+	res, err := c.api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
+		Limit:      100,
+		OffsetDate: offsetDate,
+		OffsetID:   offsetID,
+		OffsetPeer: offsetPeer,
+	})
+	if err != nil {
+		return dialogPage{}, err
+	}
+	return parseDialogsPage(res), nil
+}
+
+func parseDialogsPage(res tg.MessagesDialogsClass) dialogPage {
 	var dialogs []tg.DialogClass
 	var msgs []tg.MessageClass
 	var chats []tg.ChatClass
 	var users []tg.UserClass
+	count := 0
 
 	switch v := res.(type) {
 	case *tg.MessagesDialogs:
 		dialogs, msgs, chats, users = v.Dialogs, v.Messages, v.Chats, v.Users
+		count = len(v.Dialogs)
 	case *tg.MessagesDialogsSlice:
 		dialogs, msgs, chats, users = v.Dialogs, v.Messages, v.Chats, v.Users
+		count = v.Count
 	default:
-		return nil
+		return dialogPage{}
 	}
 
 	usersByID := make(map[int64]*tg.User, len(users))
@@ -405,22 +493,26 @@ func parseDialogs(res tg.MessagesDialogsClass) []Dialog {
 		}
 	}
 	lastByID := make(map[int]*tg.Message, len(msgs))
+	lastServiceByID := make(map[int]*tg.MessageService, len(msgs))
 	for _, m := range msgs {
-		if msg, ok := m.(*tg.Message); ok {
+		switch msg := m.(type) {
+		case *tg.Message:
 			lastByID[msg.ID] = msg
+		case *tg.MessageService:
+			lastServiceByID[msg.ID] = msg
 		}
 	}
 
-	out := make([]Dialog, 0, len(dialogs))
+	page := dialogPage{count: count, rawCount: len(dialogs)}
 	for _, d := range dialogs {
 		dlg, ok := d.(*tg.Dialog)
 		if !ok {
 			continue
 		}
-		item := Dialog{
+		item := dialogWithPeer{Dialog: Dialog{
 			Unread:        dlg.UnreadCount,
 			LastMessageID: dlg.TopMessage,
-		}
+		}}
 		switch peer := dlg.Peer.(type) {
 		case *tg.PeerUser:
 			item.Type = "user"
@@ -428,22 +520,28 @@ func parseDialogs(res tg.MessagesDialogsClass) []Dialog {
 			if u := usersByID[peer.UserID]; u != nil {
 				item.Title = userDisplayName(u)
 				item.Username = u.Username
+				item.user = u
 				if u.Bot {
 					item.Type = "bot"
 				}
+				item.peer = &tg.InputPeerUser{UserID: u.ID, AccessHash: u.AccessHash}
 			}
 		case *tg.PeerChat:
 			item.Type = "chat"
 			item.ID = peer.ChatID
 			if ch, ok := chatsByID[peer.ChatID].(*tg.Chat); ok {
 				item.Title = ch.Title
+				item.chat = ch
 			}
+			item.peer = &tg.InputPeerChat{ChatID: peer.ChatID}
 		case *tg.PeerChannel:
 			item.Type = "channel"
 			item.ID = peer.ChannelID
 			if ch, ok := chatsByID[peer.ChannelID].(*tg.Channel); ok {
 				item.Title = ch.Title
 				item.Username = ch.Username
+				item.channel = ch
+				item.peer = &tg.InputPeerChannel{ChannelID: ch.ID, AccessHash: ch.AccessHash}
 			}
 		default:
 			continue
@@ -451,8 +549,29 @@ func parseDialogs(res tg.MessagesDialogsClass) []Dialog {
 		if last := lastByID[dlg.TopMessage]; last != nil {
 			item.LastMessageText = last.Message
 			item.LastMessageDate = int64(last.Date)
+		} else if svc := lastServiceByID[dlg.TopMessage]; svc != nil {
+			item.LastMessageDate = int64(svc.Date)
+			item.LastMessageAction = serviceActionName(svc.Action)
 		}
-		out = append(out, item)
+		page.dialogs = append(page.dialogs, item)
+	}
+	if n := len(page.dialogs); n > 0 {
+		last := page.dialogs[n-1]
+		if last.peer != nil && last.LastMessageDate > 0 {
+			page.hasNext = true
+			page.nextDate = int(last.LastMessageDate)
+			page.nextID = last.LastMessageID
+			page.nextPeer = last.peer
+		}
+	}
+	return page
+}
+
+func parseDialogs(res tg.MessagesDialogsClass) []Dialog {
+	page := parseDialogsPage(res)
+	out := make([]Dialog, 0, len(page.dialogs))
+	for _, d := range page.dialogs {
+		out = append(out, d.Dialog)
 	}
 	return out
 }
@@ -475,15 +594,10 @@ func (c *Client) History(ctx context.Context, peer string, limit int, offsetID i
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
-		Peer:     inputPeer,
-		Limit:    limit,
-		OffsetID: offsetID,
-	})
+	msgs, _, _, err := c.historyPage(ctx, inputPeer, limit, offsetID)
 	if err != nil {
 		return nil, err
 	}
-	msgs := parseMessages(res)
 	if len(msgs) > 0 {
 		maxID := 0
 		for _, m := range msgs {
@@ -496,6 +610,64 @@ func (c *Client) History(ctx context.Context, peer string, limit int, offsetID i
 		_ = c.MarkRead(ctx, inputPeer, maxID)
 	}
 	return msgs, nil
+}
+
+// HistoryNoMark reads a history page like History but never marks
+// the chat read. Cleanup scans use it so inspecting a dialog does
+// not change its read state. It also returns the total message
+// count Telegram reports for the chat.
+func (c *Client) HistoryNoMark(ctx context.Context, peer string, limit int, offsetID int) ([]Message, int, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	inputPeer, err := c.ResolvePeer(ctx, peer)
+	if err != nil {
+		return nil, 0, err
+	}
+	msgs, total, _, err := c.historyPage(ctx, inputPeer, limit, offsetID)
+	return msgs, total, err
+}
+
+// historyPage fetches one GetHistory page for an already-resolved
+// peer. It returns the parsed messages, the total history count
+// Telegram reports, and the raw message count in the page (before
+// parsing skips empty messages).
+func (c *Client) historyPage(ctx context.Context, peer tg.InputPeerClass, limit int, offsetID int) ([]Message, int, int, error) {
+	res, err := c.api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
+		Peer:     peer,
+		Limit:    limit,
+		OffsetID: offsetID,
+	})
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	return parseMessages(res), historyTotal(res), rawMessageCount(res), nil
+}
+
+func historyTotal(res tg.MessagesMessagesClass) int {
+	switch v := res.(type) {
+	case *tg.MessagesMessages:
+		return len(v.Messages)
+	case *tg.MessagesMessagesSlice:
+		return v.Count
+	case *tg.MessagesChannelMessages:
+		return v.Count
+	default:
+		return 0
+	}
+}
+
+func rawMessageCount(res tg.MessagesMessagesClass) int {
+	switch v := res.(type) {
+	case *tg.MessagesMessages:
+		return len(v.Messages)
+	case *tg.MessagesMessagesSlice:
+		return len(v.Messages)
+	case *tg.MessagesChannelMessages:
+		return len(v.Messages)
+	default:
+		return 0
+	}
 }
 
 // ExportHistory returns a chat's full message history, oldest first,
@@ -810,8 +982,71 @@ func (c *Client) SendRich(ctx context.Context, peer, markdown string, replyTo in
 	return extractSentMessageID(upd), nil
 }
 
+// EditRich replaces the text of an existing own message with rich
+// markdown (same subset as SendRich).
+func (c *Client) EditRich(ctx context.Context, peer string, msgID int, markdown string) error {
+	if strings.TrimSpace(markdown) == "" {
+		return fmt.Errorf("message text is empty")
+	}
+	inputPeer, err := c.ResolvePeer(ctx, peer)
+	if err != nil {
+		return err
+	}
+	eb := &entity.Builder{}
+	if err := styling.Perform(eb, parseMarkdown(markdown)...); err != nil {
+		return err
+	}
+	text, entities := eb.Complete()
+	req := &tg.MessagesEditMessageRequest{
+		Peer:    inputPeer,
+		ID:      msgID,
+		Message: text,
+	}
+	if len(entities) > 0 {
+		req.Entities = entities
+	}
+	_, err = c.api.MessagesEditMessage(ctx, req)
+	return err
+}
+
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r > 0xFFFF {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+func shiftEntity(e tg.MessageEntityClass, base int) {
+	switch v := e.(type) {
+	case *tg.MessageEntityBold:
+		v.Offset += base
+	case *tg.MessageEntityItalic:
+		v.Offset += base
+	case *tg.MessageEntityCode:
+		v.Offset += base
+	case *tg.MessageEntityPre:
+		v.Offset += base
+	case *tg.MessageEntityBlockquote:
+		v.Offset += base
+	case *tg.MessageEntityTextURL:
+		v.Offset += base
+	case *tg.MessageEntityStrike:
+		v.Offset += base
+	case *tg.MessageEntityUnderline:
+		v.Offset += base
+	case *tg.MessageEntitySpoiler:
+		v.Offset += base
+	}
+}
+
 // parseMarkdown converts the supported markdown subset into styled
-// text options. Fenced blocks are handled first; inline code and
+// text options. Fenced blocks are handled first; blockquote groups
+// next ("> " normal, ">> " collapsed/expandable); inline code and
 // bold are parsed in the remaining segments.
 func parseMarkdown(md string) []styling.StyledTextOption {
 	var out []styling.StyledTextOption
@@ -819,10 +1054,10 @@ func parseMarkdown(md string) []styling.StyledTextOption {
 	for {
 		start := strings.Index(rest, "```")
 		if start == -1 {
-			out = append(out, parseInline(rest)...)
+			out = append(out, parseQuotes(rest)...)
 			break
 		}
-		out = append(out, parseInline(rest[:start])...)
+		out = append(out, parseQuotes(rest[:start])...)
 		rest = rest[start+3:]
 		lang := ""
 		if nl := strings.Index(rest, "\n"); nl != -1 && nl <= 20 {
@@ -837,6 +1072,56 @@ func parseMarkdown(md string) []styling.StyledTextOption {
 		out = append(out, styling.Pre(strings.TrimSuffix(rest[:end], "\n"), lang))
 		rest = rest[end+3:]
 	}
+	return out
+}
+
+// parseQuotes splits a segment into blockquote groups and plain runs.
+// Consecutive lines starting with ">> " (or a bare ">>") form one
+// collapsed (expandable) blockquote; lines starting with "> " form a
+// normal blockquote. Everything else goes through parseInline.
+func parseQuotes(s string) []styling.StyledTextOption {
+	var out []styling.StyledTextOption
+	lines := strings.SplitAfter(s, "\n")
+	var plain strings.Builder
+	flushPlain := func() {
+		if plain.Len() > 0 {
+			out = append(out, parseInline(plain.String())...)
+			plain.Reset()
+		}
+	}
+	i := 0
+	for i < len(lines) {
+		line := strings.TrimSuffix(lines[i], "\n")
+		collapsed := strings.HasPrefix(line, ">> ") || line == ">>"
+		normal := !collapsed && (strings.HasPrefix(line, "> ") || line == ">")
+		if !collapsed && !normal {
+			plain.WriteString(lines[i])
+			i++
+			continue
+		}
+		flushPlain()
+		var quote []string
+		for i < len(lines) {
+			l := strings.TrimSuffix(lines[i], "\n")
+			if collapsed && (strings.HasPrefix(l, ">> ") || l == ">>") {
+				quote = append(quote, strings.TrimPrefix(strings.TrimPrefix(l, ">> "), ">>"))
+				i++
+				continue
+			}
+			if normal && (strings.HasPrefix(l, "> ") || l == ">") {
+				quote = append(quote, strings.TrimPrefix(strings.TrimPrefix(l, "> "), ">"))
+				i++
+				continue
+			}
+			break
+		}
+		text := strings.Join(quote, "\n")
+		if i < len(lines) {
+			text += "\n"
+		}
+		out = append(out, styling.Blockquote(text, collapsed))
+	}
+	flushPlain()
 	return out
 }
 
@@ -1055,6 +1340,69 @@ func (c *Client) JoinPublic(ctx context.Context, username string) (int64, string
 	return chatInfo(chats[0])
 }
 
+// SearchResult is one hit from Telegram's public search.
+type SearchResult struct {
+	ID       int64  `json:"id"`
+	Type     string `json:"type"`
+	Title    string `json:"title"`
+	Username string `json:"username,omitempty"`
+	Members  int    `json:"members,omitempty"`
+	Verified bool   `json:"verified,omitempty"`
+	Scam     bool   `json:"scam,omitempty"`
+	Fake     bool   `json:"fake,omitempty"`
+}
+
+// SearchPublic runs Telegram's global public search (contacts.search)
+// for users, groups and channels matching the query.
+func (c *Client) SearchPublic(ctx context.Context, query string, limit int) ([]SearchResult, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return nil, fmt.Errorf("query is empty")
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	res, err := c.api.ContactsSearch(ctx, &tg.ContactsSearchRequest{Q: q, Limit: limit})
+	if err != nil {
+		return nil, err
+	}
+	out := []SearchResult{}
+	for _, u := range res.Users {
+		user, ok := u.(*tg.User)
+		if !ok {
+			continue
+		}
+		title := strings.TrimSpace(user.FirstName + " " + user.LastName)
+		typ := "user"
+		if user.Bot {
+			typ = "bot"
+		}
+		out = append(out, SearchResult{
+			ID: user.ID, Type: typ, Title: title, Username: user.Username,
+			Verified: user.Verified, Scam: user.Scam, Fake: user.Fake,
+		})
+	}
+	for _, ch := range res.Chats {
+		switch chat := ch.(type) {
+		case *tg.Channel:
+			typ := "channel"
+			if chat.Megagroup {
+				typ = "group"
+			}
+			out = append(out, SearchResult{
+				ID: chat.ID, Type: typ, Title: chat.Title, Username: chat.Username,
+				Members: chat.ParticipantsCount, Verified: chat.Verified,
+				Scam: chat.Scam, Fake: chat.Fake,
+			})
+		case *tg.Chat:
+			out = append(out, SearchResult{
+				ID: chat.ID, Type: "group", Title: chat.Title, Members: chat.ParticipantsCount,
+			})
+		}
+	}
+	return out, nil
+}
+
 // CreateChannel creates a new broadcast channel owned by the account.
 // It returns the new channel's dialog ID and title.
 func (c *Client) CreateChannel(ctx context.Context, title, about string) (int64, string, error) {
@@ -1101,8 +1449,13 @@ func (c *Client) PromoteAdmin(ctx context.Context, channelRef, userRef string) e
 			PostMessages:   true,
 			EditMessages:   true,
 			DeleteMessages: true,
+			BanUsers:       true,
 			InviteUsers:    true,
+			PinMessages:    true,
 			AddAdmins:      true,
+			ManageCall:     true,
+			Other:          true,
+			ManageTopics:   true,
 		},
 	})
 	return err
@@ -1352,40 +1705,17 @@ func (c *Client) ResolvePeer(ctx context.Context, target string) (tg.InputPeerCl
 
 // resolveByID resolves a numeric chat ID from the dialog list, where
 // the access hash is known. A bare number is otherwise treated as a
-// phone number by the sender resolver, so IDs need this path.
+// phone number by the sender resolver, so IDs need this path. It
+// pages the whole dialog list, so IDs beyond the first 100 dialogs
+// resolve too.
 func (c *Client) resolveByID(ctx context.Context, id int64) (tg.InputPeerClass, error) {
-	res, err := c.api.MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
-		Limit:      100,
-		OffsetPeer: &tg.InputPeerEmpty{},
-	})
+	dialogs, _, err := c.allDialogs(ctx, 0)
 	if err != nil {
 		return nil, err
 	}
-	var users []tg.UserClass
-	var chats []tg.ChatClass
-	switch v := res.(type) {
-	case *tg.MessagesDialogs:
-		users, chats = v.Users, v.Chats
-	case *tg.MessagesDialogsSlice:
-		users, chats = v.Users, v.Chats
-	default:
-		return nil, fmt.Errorf("chat %d is not in the dialog list", id)
-	}
-	for _, u := range users {
-		if user, ok := u.(*tg.User); ok && user.ID == id {
-			return &tg.InputPeerUser{UserID: user.ID, AccessHash: user.AccessHash}, nil
-		}
-	}
-	for _, ch := range chats {
-		switch chat := ch.(type) {
-		case *tg.Chat:
-			if chat.ID == id {
-				return &tg.InputPeerChat{ChatID: chat.ID}, nil
-			}
-		case *tg.Channel:
-			if chat.ID == id {
-				return &tg.InputPeerChannel{ChannelID: chat.ID, AccessHash: chat.AccessHash}, nil
-			}
+	for _, d := range dialogs {
+		if d.ID == id && d.peer != nil {
+			return d.peer, nil
 		}
 	}
 	return nil, fmt.Errorf("chat %d is not in the dialog list", id)

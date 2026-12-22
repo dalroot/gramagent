@@ -22,6 +22,7 @@ events.jsonl
 
 # Local data, exports, runtime state — never publish
 /tdata-support/
+/tdata-*/
 /export-*.json
 /export-*/
 /dl-photos-*/
