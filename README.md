@@ -6,10 +6,13 @@
   <img src="https://img.shields.io/badge/MTProto-Layer%20236-2AABEE?logo=telegram&logoColor=white" alt="MTProto Layer 236">
   <img src="https://img.shields.io/badge/unofficial-third--party%20client-orange" alt="Unofficial">
   <img src="https://img.shields.io/badge/API-local%20HTTP%20%2B%20CLI-00D1FF" alt="Local API + CLI">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://github.com/dalroot/gramagent/stargazers"><img src="https://img.shields.io/github/stars/dalroot/gramagent?style=flat" alt="GitHub Stars"></a>
+  <a href="https://t.me/dallrep"><img src="https://img.shields.io/badge/Telegram-@dallrep-2CA5E0?logo=telegram&logoColor=white" alt="Telegram"></a>
 </p>
 
 <p align="center"><b>AgentGram</b> — a real Telegram user account, driven by your AI agent.<br>
-<a href="#install">Install</a> · <a href="#quickstart">Quickstart</a> · <a href="docs/API.md">API reference</a> · <a href="docs/business-capabilities.md">Business features</a> · <a href="#telegram-api-terms">API Terms</a></p>
+<a href="https://dalroot.github.io/gramagent/">Website</a> · <a href="#-install">Install</a> · <a href="#-quickstart">Quickstart</a> · <a href="#-features">Features</a> · <a href="docs/API.md">API reference</a> · <a href="#-faq">FAQ</a> · <a href="https://t.me/dallrep">Telegram</a></p>
 
 ---
 
@@ -17,6 +20,8 @@
 agents. It is a headless, always-on daemon that acts as a real Telegram
 user account over MTProto — like Telegram Desktop, but with no UI and an
 API made for agents instead of humans.
+
+## ✨ Features
 
 - One persistent MTProto connection (no login on every call)
 - Real-time new-message events (push, not polling)
@@ -43,7 +48,7 @@ API made for agents instead of humans.
 > AgentGram is not affiliated with Telegram. See
 > [Telegram API Terms](#telegram-api-terms) below.
 
-## Status
+## 📌 Status
 
 Working and **live-tested against real Telegram accounts**. Login,
 daemon, read/send/photo/video, read-marks-read, full account settings,
@@ -60,7 +65,7 @@ Website: **https://dalroot.github.io/gramagent/** — features, FAQ and a
 ready-made install prompt for each agent (Muse, Claude, Codex, Gemini,
 Copilot, Cursor and friends), in 11 languages including Persian.
 
-## Install
+## 🚀 Install
 
 **Easiest: give it to your agent.** Copy this prompt to Muse or any
 agent that can run shell commands — it clones, builds and connects
@@ -96,7 +101,7 @@ export PATH=$HOME/.local/go/bin:$PATH
 Note: `/tmp` on some systems is a small tmpfs — if a build runs out of
 temp space, set `GOTMPDIR=$HOME/.cache/go-tmp`.
 
-## Quickstart
+## ⚡ Quickstart
 
 1. Log in once (phone code or QR). GramAgent ships with its own API
    credentials (registered for the GramAgent app), so no setup is
@@ -153,7 +158,7 @@ One-shot commands (`whoami`, `chats`, `read`, `send`, `settings`,
 their own connection. `status` always exits 0 and reports the login
 state in JSON.
 
-## CLI reference
+## 🛠️ CLI reference
 
 Every command prints JSON on stdout; errors go to stderr and exit
 non-zero (except `status`, which always exits 0).
@@ -246,7 +251,7 @@ account (server-enforced).
 A `--chat` value can be a username (with or without `@`), a phone
 number, a `t.me/` link, or a numeric chat ID from the dialog list.
 
-## HTTP API reference
+## 🌐 HTTP API reference
 
 Base URL `http://127.0.0.1:8089`, every request needs
 `Authorization: Bearer <token>`. All responses are JSON with an `ok`
@@ -282,7 +287,7 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `POST /settings/photo` / `POST /settings/photo-delete` | Set / delete the profile photo |
 | `GET /events?limit=50` | Recent real-time events (stable IDs, `?after=<id>` cursor) |
 
-## Configuration
+## ⚙️ Configuration
 
 | Variable | Default | Description |
 |---|---|---|
@@ -301,7 +306,7 @@ field. Full reference: [docs/API.md](docs/API.md).
 Credentials are read from the environment first, then from `.env`.
 They are never logged and never appear in API responses.
 
-## Proxy
+## 🔀 Proxy
 
 The client dials Telegram through the proxy from the environment
 (`GRAMAGENT_PROXY`, then `ALL_PROXY` / `HTTP_PROXY`) via HTTP CONNECT,
@@ -319,7 +324,7 @@ never touches the daemon's session. Secrets are never shown in outputs.
 Telegram Desktop's separate "proxy for calls" does not apply here —
 GramAgent has no voice calls.
 
-## Portable layout
+## 💾 Portable layout
 
 When a `tdata/` directory exists next to the executable, **all** state
 lives there — session, `.env` (API token), `proxy.json`, `events.jsonl`
@@ -328,7 +333,7 @@ copied as one unit. Otherwise state splits between
 `~/.config/gramagent` (session, `.env`, `proxy.json`) and
 `~/.local/share/gramagent` (`events.jsonl`).
 
-## Security
+## 🛡️ Privacy & Security
 
 - The API binds loopback only (non-loopback addresses are refused).
 - API token, session file and `proxy.json` are all `0600`; config and
@@ -356,7 +361,7 @@ copied as one unit. Otherwise state splits between
 - The daemon only acts on the account owner's behalf, with their
   knowledge and consent.
 
-## Layout
+## 🧱 Layout
 
 ```
 cmd/gramagent/        CLI entrypoint (login, daemon, status, whoami, chats, read, send, events, settings, proxy)
@@ -376,7 +381,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
 The pitch is in [PROPOSAL.md](PROPOSAL.md); what is next is in
 [ROADMAP.md](ROADMAP.md).
 
-## Telegram API Terms
+## 📜 Telegram API Terms
 
 GramAgent is a third-party client built on the Telegram API (MTProto).
 Telegram's [API Terms of Service](https://core.telegram.org/api/terms)
@@ -404,7 +409,7 @@ monitoring. Misuse can lead to a permanent ban. Use a dedicated
 account, behave like a human, and don't automate anything you wouldn't
 do by hand.
 
-## FAQ
+## ❓ FAQ
 
 **Is AgentGram official?** No. It is an unofficial, open-source client
 that connects through Telegram's public MTProto protocol, like other
@@ -438,6 +443,29 @@ gates them behind Premium; connected-bot automation works without it.
 AgentGram implements all 36 capabilities so they are ready the moment
 you have Premium.
 
-## License
+## 🤝 Contributing
+
+Issues and pull requests are welcome. Before opening a PR:
+
+1. Run `go build ./...`, `go vet ./...` and `go test ./...` — all green.
+2. Never commit sessions, `.env` files, exports, logs or `tdata/` —
+   they are gitignored for a reason.
+3. Describe what changed, why, and how you verified it; note anything
+   you could not verify live against Telegram.
+
+## 🗺️ Roadmap
+
+Next up: MCP server (not built yet), event store with
+cursor/acknowledgment, message search, 2FA password change (SRP) and
+prebuilt binaries. See [ROADMAP.md](ROADMAP.md).
+
+## 📜 License
 
 MIT — see [LICENSE](LICENSE).
+
+## 🌐 Community & Support
+
+- 📢 **Telegram channel:** [t.me/dallrep](https://t.me/dallrep) — releases and news
+- 💬 **Telegram group:** [WILDLANDS](https://t.me/+vZCxsX6uOM4xMzA8) — questions and support
+- 🌍 **Website:** [dalroot.github.io/gramagent](https://dalroot.github.io/gramagent/) — features, FAQ and install prompts in 11 languages
+- 🐛 **Issues:** [github.com/dalroot/gramagent/issues](https://github.com/dalroot/gramagent/issues)
