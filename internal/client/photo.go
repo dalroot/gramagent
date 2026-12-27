@@ -42,6 +42,28 @@ func (c *Client) DownloadPhoto(ctx context.Context, peer string, messageID int, 
 	if err != nil {
 		return DownloadResult{}, err
 	}
+	if media, ok := msg.GetMedia(); ok {
+		if md, ok := media.(*tg.MessageMediaDocument); ok {
+			if doc, ok := md.Document.(*tg.Document); ok {
+				if strings.TrimSpace(outDir) == "" {
+					outDir = "."
+				}
+				if err := os.MkdirAll(outDir, 0o755); err != nil {
+					return DownloadResult{}, err
+				}
+				loc := &tg.InputDocumentFileLocation{ID: doc.ID, AccessHash: doc.AccessHash, FileReference: doc.FileReference}
+				finalPath := filepath.Join(outDir, fmt.Sprintf("msg-%d.txt", messageID))
+				if _, err := c.downloadFileLocation(ctx, loc, fileref.Message(c.api, inputPeer, messageID, loc), finalPath); err != nil {
+					return DownloadResult{}, err
+				}
+				info, err := os.Stat(finalPath)
+				if err != nil {
+					return DownloadResult{}, err
+				}
+				return DownloadResult{Path: finalPath, MessageID: messageID, Bytes: info.Size()}, nil
+			}
+		}
+	}
 	photo, err := photoOfMessage(msg)
 	if err != nil {
 		return DownloadResult{}, err

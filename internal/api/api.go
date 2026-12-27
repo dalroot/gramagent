@@ -54,6 +54,7 @@ func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, aut
 	mux.HandleFunc("/send-video", s.handleSendVideo)
 	mux.HandleFunc("/click", s.handleClick)
 	mux.HandleFunc("/join", s.handleJoin)
+	mux.HandleFunc("/search", s.handleSearch)
 	mux.HandleFunc("/proxy", s.handleProxy)
 	mux.HandleFunc("/proxy/clear", s.handleProxyClear)
 	mux.HandleFunc("/proxy/test", s.handleProxyTest)
@@ -527,38 +528,82 @@ func (s *Server) handleSendVideo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message_id": id})
 }
 
-// handleJoin joins a private channel or group via an invite link or hash.
-// Body: {"link": "https://t.me/+HASH"} or {"hash": "HASH"}.
+// handleJoin joins a private channel or group via an invite link or hash,
+// or a public channel/group by username.
+// Body: {"link": "https://t.me/+HASH"} or {"hash": "HASH"} or
+// {"username": "name"} or {"link": "https://t.me/name"}.
 func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use POST")
 		return
 	}
 	var req struct {
-		Link string `json:"link"`
-		Hash string `json:"hash"`
+		Link     string `json:"link"`
+		Hash     string `json:"hash"`
+		Username string `json:"username"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
 		return
 	}
-	hash := strings.TrimSpace(req.Hash)
-	if hash == "" {
-		hash = strings.TrimSpace(req.Link)
-	}
-	if hash == "" {
-		writeError(w, http.StatusBadRequest, "bad_request", "link or hash is required")
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	id, title, err := s.client.JoinInvite(ctx, hash)
+	var id int64
+	var title string
+	var err error
+	if strings.TrimSpace(req.Username) != "" {
+		id, title, err = s.client.JoinPublic(ctx, req.Username)
+	} else {
+		hash := strings.TrimSpace(req.Hash)
+		if hash == "" {
+			hash = strings.TrimSpace(req.Link)
+		}
+		if hash == "" {
+			writeError(w, http.StatusBadRequest, "bad_request", "link, hash or username is required")
+			return
+		}
+		trimmed := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(hash, "https://"), "http://"), "t.me/")
+		if strings.HasPrefix(trimmed, "+") || strings.HasPrefix(trimmed, "joinchat/") || req.Hash != "" {
+			id, title, err = s.client.JoinInvite(ctx, hash)
+		} else {
+			id, title, err = s.client.JoinPublic(ctx, hash)
+		}
+	}
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
 		return
 	}
 	s.audit("join", strconv.FormatInt(id, 10), "ok", title)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "chat_id": id, "title": title})
+}
+
+// handleSearch runs Telegram's public search for users, groups and
+// channels. Query: /search?q=<text>&limit=20.
+func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "use GET")
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "q is required")
+		return
+	}
+	limit := 20
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			limit = n
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	results, err := s.client.SearchPublic(ctx, q, limit)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "telegram_error", err.Error())
+		return
+	}
+	s.audit("search", q, "ok", strconv.Itoa(len(results)))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "results": results})
 }
 
 // handleClick presses an inline callback button on a bot message.

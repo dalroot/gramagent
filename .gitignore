@@ -22,6 +22,7 @@ events.jsonl
 
 # Local data, exports, runtime state — never publish
 /tdata-support/
+/tdata-*/
 /export-*.json
 /export-*/
 /dl-photos-*/
@@ -37,3 +38,20 @@ brand/v2/
 brand/v3/
 brand/v4/
 brand/v5/
+
+# Local junk — screenshots, drafts, generated media, scratch code
+*.log
+/gramagent.new
+/cmd/tmpsearch/
+/drafts/
+brand/final/site-*.png
+brand/final/media-generation-*
+brand/final/lobe-icons-sheet.png
+brand/final/mascot-sheet.png
+brand/final/telegram-org.png
+brand/final/twitter-card.png
+site/assets/ag-*.webp
+site/assets/logo.webp
+site/assets/agents-lobe/
+site/assets/duck/
+site/assets/mascots/
