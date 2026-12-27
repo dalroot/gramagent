@@ -27,6 +27,15 @@ API made for agents instead of humans.
 - Full account settings — profile, privacy, notifications, sessions, blocked users (read + write)
 - Telegram Business, complete account-owner surface — opening hours, location, quick replies, greeting/away automations, intro, chat links, connected-bot automation (connect, rights, recipients, per-chat pause), folder tags, ads toggle, emoji status (read + write; see [docs/business-capabilities.md](docs/business-capabilities.md))
 - Proxy support like Telegram Desktop: SOCKS5, HTTP, MTProto, plus `t.me/proxy` / `t.me/socks` link import
+- Channels, groups and bots — create channels/groups, set photo, name,
+  description and username, invite links and members, pin messages,
+  promote/demote/restrict admins, hide the member list, archive chats;
+  create bots by driving BotFather from the account itself
+- Folders — create, add/remove chats, delete, suggested folders
+- Account cleanup — audit joined channels, leave channels in bulk,
+  clean deleted accounts and bots, delete history/messages
+- Multiple accounts at once — one instance (own `tdata` folder, session
+  and settings) per account, e.g. support, channel and personal
 - Local HTTP API on `127.0.0.1` only, Bearer-token authenticated
 - CLI for one-shot commands (`whoami`, `chats`, `read`, `send`, `settings`, `proxy`, …)
 - Written in Go with [gotd/td](https://github.com/gotd/td) (v0.170.0, MTProto Layer 236)
@@ -36,19 +45,39 @@ API made for agents instead of humans.
 
 ## Status
 
-Working and **live-tested against a real Telegram account** (2026-12-05,
-dedicated number, account «رحیم»). Login, daemon, read/send/photo,
-read-marks-read, full account settings and proxy support are all verified
-live. A bot, **GramAgent** ([@GramAgentClientBot](https://t.me/GramAgentClientBot)),
-was created via BotFather from the GramAgent account.
+Working and **live-tested against real Telegram accounts**. Login,
+daemon, read/send/photo/video, read-marks-read, full account settings,
+proxy support, channel/group management, folders, cleanup tools and the
+complete Telegram Business surface (36/36 official account-owner
+capabilities) are implemented and verified live. Bots have been created
+via BotFather driven through AgentGram itself.
 
-Still future: MCP server, event store with cursor/acknowledgment,
-channel/group management, message search/edit/delete, 2FA password
-change (SRP), multi-account. See [ROADMAP.md](ROADMAP.md).
+Still future: MCP server (not built yet), event store with
+cursor/acknowledgment, message search, 2FA password change (SRP).
+See [ROADMAP.md](ROADMAP.md).
+
+Website: **https://dalroot.github.io/gramagent/** — features, FAQ and a
+ready-made install prompt for each agent (Muse, Claude, Codex, Gemini,
+Copilot, Cursor and friends), in 11 languages including Persian.
 
 ## Install
 
-Requires Go 1.27+.
+**Easiest: give it to your agent.** Copy this prompt to Muse or any
+agent that can run shell commands — it clones, builds and connects
+AgentGram; you only scan the login QR code:
+
+```text
+Set up AgentGram (github.com/dalroot/gramagent) on this machine and connect it to my Telegram account:
+
+1. Clone the repo and build it:  go build -o gramagent ./cmd/gramagent
+2. Start the daemon and show me the login QR code so I can scan it from Telegram → Settings → Devices.
+3. After I confirm the scan, verify the session with the status command.
+4. Then read my latest chats through the local API and summarize what needs my attention.
+
+Rules: my account, my consent. Ask before sending any message. Respect rate limits.
+```
+
+Manual install requires Go 1.27+.
 
 ```sh
 git clone https://github.com/dalroot/gramagent
@@ -193,6 +222,21 @@ non-zero (except `status`, which always exits 0).
 | `quick-reply-reorder --order 1,2,3` | Reorder shortcuts |
 | `quick-reply-delete --shortcut-id N` | Delete a shortcut |
 | `quick-reply-check --name X` | Check a shortcut name |
+| `create-channel` / `create-group` | Create a channel / group |
+| `channel-photo` / `channel-about` / `channel-username` | Set channel photo, description, username |
+| `invite-link` / `invite-to-channel` | Invite link / invite members |
+| `pin` | Pin a message |
+| `promote` / `demote` / `restrict-admin` / `admins` | Admin management |
+| `hide-members` | Hide the member list from non-admins |
+| `archive` | Move chats to the archive |
+| `join` / `join-public` | Join by invite link / public username |
+| `folders` / `folder-create` / `folder-add` / `folder-remove` / `folder-delete` | Folder management |
+| `channels-audit` / `leave-channel` / `leave-channels` | Audit and leave channels |
+| `cleanup-joins` / `cleanup-deleted` / `cleanup-bots` | Account cleanup |
+| `delete-history` / `delete-messages` | Delete chat history / messages |
+| `clean-old-photos` | Delete old profile photos |
+| `create-sticker-pack` | Create a sticker pack |
+| `click` | Press an inline bot button |
 
 Telegram Business coverage is mapped against the official surface in
 [docs/business-capabilities.md](docs/business-capabilities.md).
@@ -359,6 +403,40 @@ Accounts using unofficial clients are subject to Telegram's abuse
 monitoring. Misuse can lead to a permanent ban. Use a dedicated
 account, behave like a human, and don't automate anything you wouldn't
 do by hand.
+
+## FAQ
+
+**Is AgentGram official?** No. It is an unofficial, open-source client
+that connects through Telegram's public MTProto protocol, like other
+third-party clients, and follows Telegram's API terms — including user
+consent and no training on your data.
+
+**Is this a bot?** No. Bots are limited accounts with a BotFather token.
+AgentGram logs in as a real user account — yours — so your agent can do
+everything you can do in Telegram: join groups, read history, manage
+channels, change your username, photo and bio.
+
+**Will my account get banned?** AgentGram is built to behave: it spaces
+writes, honors FLOOD_WAIT, and never retries through peer-flood limits.
+Abuse gets accounts limited on any client; respectful, consented use is
+the design center here.
+
+**Which agents can use it?** Any agent that can run shell commands or
+call a local HTTP API — Muse, Claude, Codex, Gemini, Copilot, Cursor
+and friends. Ready-made install prompts are on the
+[website](https://dalroot.github.io/gramagent/).
+
+**Where does my data live?** On your machine. Sessions and caches are
+local files you control; the API binds to localhost with a token.
+Nothing is sent to us — there is no "us" server.
+
+**Can I connect several accounts?** Yes — run one instance per account,
+each with its own `tdata` folder, session and settings.
+
+**Do Business features need Premium?** Most do, because Telegram itself
+gates them behind Premium; connected-bot automation works without it.
+AgentGram implements all 36 capabilities so they are ready the moment
+you have Premium.
 
 ## License
 
