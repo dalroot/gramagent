@@ -255,3 +255,49 @@ func (c *Client) DeleteOldUserPhotos(ctx context.Context, username string) (int,
 	}
 	return 1, len(deleted), nil
 }
+
+// ArchiveChat moves a chat to the archive folder (folder 1).
+func (c *Client) ArchiveChat(ctx context.Context, ref string) error {
+	peer, err := c.ResolvePeer(ctx, ref)
+	if err != nil {
+		return err
+	}
+	_, err = c.api.FoldersEditPeerFolders(ctx, []tg.InputFolderPeer{
+		{Peer: peer, FolderID: 1},
+	})
+	return err
+}
+
+// HideMembers hides the participant list from non-admins.
+func (c *Client) HideMembers(ctx context.Context, ref string, hidden bool) error {
+	peer, err := c.ResolvePeer(ctx, ref)
+	if err != nil {
+		return err
+	}
+	ch, ok := peer.(*tg.InputPeerChannel)
+	if !ok {
+		return fmt.Errorf("not a supergroup/channel")
+	}
+	_, err = c.api.ChannelsToggleParticipantsHidden(ctx, &tg.ChannelsToggleParticipantsHiddenRequest{
+		Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash},
+		Enabled: hidden,
+	})
+	return err
+}
+
+// SetChatAbout sets a supergroup/channel description.
+func (c *Client) SetChatAbout(ctx context.Context, ref, about string) error {
+	peer, err := c.ResolvePeer(ctx, ref)
+	if err != nil {
+		return err
+	}
+	ch, ok := peer.(*tg.InputPeerChannel)
+	if !ok {
+		return fmt.Errorf("not a supergroup/channel")
+	}
+	_, err = c.api.MessagesEditChatAbout(ctx, &tg.MessagesEditChatAboutRequest{
+		Peer:  &tg.InputPeerChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash},
+		About: about,
+	})
+	return err
+}

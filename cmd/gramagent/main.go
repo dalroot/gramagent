@@ -130,6 +130,12 @@ func main() {
 		err = cmdChannelUsername(args)
 	case "clean-old-photos":
 		err = cmdCleanOldPhotos(args)
+	case "archive":
+		err = cmdArchive(args)
+	case "hide-members":
+		err = cmdHideMembers(args)
+	case "channel-about":
+		err = cmdChannelAbout(args)
 	case "promote":
 		err = cmdPromote(args)
 	case "admins":
@@ -3772,5 +3778,87 @@ func cmdCleanOldPhotos(args []string) error {
 	}
 	auditCLI(cfg, "clean-old-photos", args[0], "ok", "")
 	printJSON(map[string]any{"ok": true, "user": args[0], "kept": kept, "deleted": deleted})
+	return nil
+}
+
+func cmdArchive(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("archive: at least one chat required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	done := []string{}
+	for _, ref := range args {
+		if err := c.ArchiveChat(ctx, ref); err != nil {
+			auditCLI(cfg, "archive", ref, "error: "+err.Error(), "")
+			printJSON(map[string]any{"ok": false, "archived": done, "failed": ref, "error": err.Error()})
+			return nil
+		}
+		auditCLI(cfg, "archive", ref, "ok", "")
+		done = append(done, ref)
+	}
+	printJSON(map[string]any{"ok": true, "archived": done})
+	return nil
+}
+
+func cmdHideMembers(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("hide-members: chat required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.HideMembers(ctx, args[0], true); err != nil {
+		printJSON(map[string]any{"ok": false, "error": err.Error()})
+		return nil
+	}
+	printJSON(map[string]any{"ok": true, "chat": args[0], "members_hidden": true})
+	return nil
+}
+
+func cmdChannelAbout(args []string) error {
+	if len(args) < 2 {
+		return fmt.Errorf("channel-about: chat and text required")
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	c, err := openClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	text := ""
+	for i, a := range args[1:] {
+		if i > 0 {
+			text += " "
+		}
+		text += a
+	}
+	if err := c.SetChatAbout(ctx, args[0], text); err != nil {
+		printJSON(map[string]any{"ok": false, "error": err.Error()})
+		return nil
+	}
+	printJSON(map[string]any{"ok": true, "chat": args[0]})
 	return nil
 }

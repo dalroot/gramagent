@@ -1125,18 +1125,29 @@ func parseQuotes(s string) []styling.StyledTextOption {
 	return out
 }
 
-// parseInline handles `code` and **bold** spans in a plain segment.
+// parseInline handles `code`, **bold** and [text](url) spans in a
+// plain segment.
 func parseInline(s string) []styling.StyledTextOption {
 	var out []styling.StyledTextOption
 	for len(s) > 0 {
 		codeAt := strings.Index(s, "`")
 		boldAt := strings.Index(s, "**")
+		linkAt := -1
+		if i := strings.Index(s, "]("); i > 0 {
+			if j := strings.LastIndex(s[:i], "["); j != -1 {
+				if k := strings.Index(s[i+2:], ")"); k > 0 && !strings.ContainsAny(s[i+2:i+2+k], " \t\n") {
+					linkAt = j
+				}
+			}
+		}
 		next, kind := -1, ""
-		switch {
-		case codeAt != -1 && (boldAt == -1 || codeAt < boldAt):
-			next, kind = codeAt, "code"
-		case boldAt != -1:
-			next, kind = boldAt, "bold"
+		for _, cand := range []struct {
+			at   int
+			kind string
+		}{{codeAt, "code"}, {boldAt, "bold"}, {linkAt, "link"}} {
+			if cand.at != -1 && (next == -1 || cand.at < next) {
+				next, kind = cand.at, cand.kind
+			}
 		}
 		if next == -1 {
 			out = append(out, styling.Plain(s))
@@ -1154,6 +1165,11 @@ func parseInline(s string) []styling.StyledTextOption {
 			}
 			out = append(out, styling.Code(s[1:1+end]))
 			s = s[1+end+1:]
+		} else if kind == "link" {
+			mid := strings.Index(s, "](")
+			end := strings.Index(s[mid+2:], ")")
+			out = append(out, styling.TextURL(s[1:mid], s[mid+2:mid+2+end]))
+			s = s[mid+2+end+1:]
 		} else {
 			end := strings.Index(s[2:], "**")
 			if end == -1 {
@@ -1253,7 +1269,7 @@ func (c *Client) SendPhoto(ctx context.Context, peer, filePath, caption string) 
 	sender := message.NewSender(c.api)
 	var opts []styling.StyledTextOption
 	if strings.TrimSpace(caption) != "" {
-		opts = []styling.StyledTextOption{styling.Plain(caption)}
+		opts = parseMarkdown(caption)
 	}
 	upd, err := sender.To(inputPeer).CloneBuilder().UploadedPhoto(ctx, inputFile, opts...)
 	if err != nil {
