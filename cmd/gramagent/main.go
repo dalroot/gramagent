@@ -82,6 +82,28 @@ func main() {
 		err = cmdLogin(args)
 	case "daemon":
 		err = cmdDaemon()
+	case "bot-setup":
+		err = cmdBotSetup(args)
+	case "bot-status":
+		err = cmdBotStatus(args)
+	case "bot-approve-request":
+		err = cmdBotApproveRequest(args)
+	case "bot-send":
+		err = cmdBotSend(args)
+	case "bot-listen":
+		err = cmdBotListen(args)
+	case "bot-reply":
+		err = cmdBotReply(args)
+	case "bot-typing":
+		err = cmdBotTyping(args)
+	case "bot-media":
+		err = cmdBotMedia(args)
+	case "bot-task-add":
+		err = cmdBotTaskAdd(args)
+	case "bot-task-list":
+		err = cmdBotTaskList(args)
+	case "bot-notify":
+		err = cmdBotNotify(args)
 	case "whoami":
 		err = cmdWhoami()
 	case "chats":
@@ -285,6 +307,35 @@ Commands:
   login [--qr] [--phone +123...]
                        create a session interactively
   daemon               run the always-on daemon (API on 127.0.0.1:8089)
+  bot-setup [--mode connect|create] [--name N] [--username U]
+            [--agent-name A] [--token-file F] [--owner-chat-id ID]
+            [--chat @user] [--yes]
+                       connect an existing bot or create one via
+                       @BotFather; the agent proposes name/username,
+                       you may suggest your own, and an approval card
+                       in Telegram gates every step (JSON)
+  bot-status           connected bot state, never the token (JSON)
+  bot-approve-request --title T [--details D] [--destination X]
+            [--chat @user] [--wait seconds]
+                       send an approval card (glass buttons in the
+                       bot, reply card before setup) (JSON)
+  bot-send --text "..."
+                       message the owner through the bot (JSON)
+  bot-listen [--wait seconds] [--after id]
+                       long-poll owner events from the bot panel:
+                       chat, media, button clicks, task actions (JSON)
+  bot-reply --text "..." [--reply-to id]
+                       reply to the owner in the bot chat (JSON)
+  bot-typing           show "typing…" in the bot chat (JSON)
+  bot-media --file path [--caption "..."] [--kind photo|video|voice|audio|document]
+                       send media to the owner through the bot (JSON)
+  bot-task-add --title T [--status running] [--detail D]
+                       register a task in the owner's bot panel;
+                       the owner can pause/resume/cancel it (JSON)
+  bot-task-list        list panel tasks (JSON)
+  bot-notify --text "..." [--urgent] [--ack]
+                       notify the owner (suppressed when notifications
+                       are off, unless --urgent) (JSON)
   whoami               print the logged-in account (JSON)
   chats [--limit N]    list recent dialogs (JSON)
   read --chat X [--limit N] [--offset-id ID]

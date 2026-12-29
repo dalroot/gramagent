@@ -58,6 +58,15 @@ type Config struct {
 	SessionPassphrase string
 	// EventsPath is the JSONL file new-message events are appended to.
 	EventsPath string
+	// ApprovalsPath is the JSON file approval requests are stored in
+	// (approvals.json, 0600) in the data directory.
+	ApprovalsPath string
+	// BotSettingsPath is the connected-bot settings file (bot.json,
+	// 0600) in the data directory. It never holds the bot token.
+	BotSettingsPath string
+	// BotTokenPath is the bot token file (bot-token.env, 0600) in
+	// the config directory. The token is never printed or logged.
+	BotTokenPath string
 	// ConfigDir holds session + .env. DataDir holds events.
 	ConfigDir string
 	DataDir   string
@@ -217,6 +226,9 @@ func Load() (Config, error) {
 	}
 
 	cfg.EventsPath = filepath.Join(cfg.DataDir, "events.jsonl")
+	cfg.ApprovalsPath = filepath.Join(cfg.DataDir, "approvals.json")
+	cfg.BotSettingsPath = filepath.Join(cfg.DataDir, "bot.json")
+	cfg.BotTokenPath = filepath.Join(cfg.ConfigDir, "bot-token.env")
 	return cfg, nil
 }
 

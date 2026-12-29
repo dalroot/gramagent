@@ -22,7 +22,7 @@ func testServer(t *testing.T) (*Server, *events.Sink, string) {
 	t.Cleanup(func() { _ = sink.Close() })
 	srv := New("127.0.0.1:8089", "test-token", nil, sink,
 		filepath.Join(dir, "proxy.json"), filepath.Join(dir, "auto-read.json"),
-		filepath.Join(dir, "allowlist.json"), filepath.Join(dir, "audit.jsonl"))
+		filepath.Join(dir, "allowlist.json"), filepath.Join(dir, "audit.jsonl"), nil, nil)
 	return srv, sink, dir
 }
 

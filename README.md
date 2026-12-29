@@ -41,6 +41,20 @@ API made for agents instead of humans.
   clean deleted accounts and bots, delete history/messages
 - Multiple accounts at once — one instance (own `tdata` folder, session
   and settings) per account, e.g. support, channel and personal
+- **Bot connector: the agent's full control panel in Telegram** —
+  connect an existing bot or create one via @BotFather (the agent
+  proposes a name/username, you may suggest your own), with an
+  approval card gating every setup step — connecting an
+  existing bot sends a glass-button card from that same bot to the
+  owner, and only the owner's click stores anything — and one-time
+  pairing-code owner binding for a newly created bot. After setup the bot is not approval-only: two-way
+  real-time chat and media (photo/video/voice/file both ways), a
+  command menu (`/start` `/status` `/tasks` `/approvals` `/settings`
+  `/help`) with glass buttons, tasks you pause/resume/cancel from the
+  bot, approval cards edited in place after your click, result
+  notifications, and in-bot settings (notifications, approval
+  timeout, language). Owner-only: everyone else gets no reply and no
+  event
 - Local HTTP API on `127.0.0.1` only, Bearer-token authenticated
 - CLI for one-shot commands (`whoami`, `chats`, `read`, `send`, `settings`, `proxy`, …)
 - Written in Go with [gotd/td](https://github.com/gotd/td) (v0.170.0, MTProto Layer 236)
@@ -169,6 +183,17 @@ non-zero (except `status`, which always exits 0).
 | `status` | Login/session state (JSON, always exits 0) |
 | `login [--qr] [--phone +123...]` | Create a session interactively |
 | `daemon` | Run the always-on daemon (API on 127.0.0.1:8089) |
+| `bot-setup [--mode connect\|create] [--name N] [--username U] [--agent-name A] [--token-file F] [--owner-chat-id ID] [--chat @user]` | Connect an existing bot or create one via @BotFather; name/username proposed, your suggestion welcome, approval card gates every step; connect sends a glass-button approval card from the bot itself to the owner (`--owner-chat-id`, or `--chat` resolved to the owner); without an owner on create, a one-time pairing code binds the owner in the bot |
+| `bot-status` | Connected bot state (never the token) |
+| `bot-approve-request --title T [--details D] [--destination X] [--chat @user] [--wait S]` | Send an approval card and optionally wait for the decision |
+| `bot-send --text "..."` | Message the owner through the bot |
+| `bot-listen [--wait S] [--after ID]` | Long-poll owner events from the panel: chat, media, button clicks, task actions |
+| `bot-reply --text "..." [--reply-to ID]` | Reply to the owner in the bot chat |
+| `bot-typing` | Show "typing…" in the bot chat |
+| `bot-media --file PATH [--caption "..."] [--kind K]` | Send photo/video/voice/file to the owner |
+| `bot-task-add --title T [--status S] [--detail D]` | Register a task in the panel; owner can pause/resume/cancel it |
+| `bot-task-list` | List panel tasks |
+| `bot-notify --text "..." [--urgent] [--ack]` | Notify the owner (suppressed when notifications are off, unless urgent) |
 | `whoami` | The logged-in account |
 | `chats [--limit N]` | Recent dialogs, newest first |
 | `read --chat X [--limit N] [--offset-id ID]` | Messages from a chat — and marks them as read (page backwards with `--offset-id`) |
@@ -286,6 +311,17 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `POST /settings/revoke-session` | Terminate a session by hash |
 | `POST /settings/photo` / `POST /settings/photo-delete` | Set / delete the profile photo |
 | `GET /events?limit=50` | Recent real-time events (stable IDs, `?after=<id>` cursor) |
+| `POST /bot/setup` | Connect/create the bot, gated by the user's approval card |
+| `GET /bot/status` | Connected bot state (never the token) |
+| `POST /bot/approvals` / `GET /bot/approvals/:id?wait=S` | Approval card (glass buttons in the bot; reply card only before a bot exists) + long-poll decision |
+| `POST /bot/send` | Message the owner through the bot |
+| `GET /bot/messages?wait=S&after=ID` | Long-poll owner panel events (chat, media, callbacks, task actions) |
+| `POST /bot/reply` / `POST /bot/typing` / `POST /bot/edit` | Chat reply, typing action, edit an agent message |
+| `POST /bot/media` | Send local media to the owner (allowed directories only) |
+| `GET/POST /bot/tasks`, `POST /bot/tasks/update` | Panel tasks the owner controls with glass buttons |
+| `POST /bot/notify` | Result/news notification with optional buttons |
+| `GET/POST /bot/settings` | Panel settings: notifications, approval timeout, language |
+| `GET /bot/approvals` | Pending approval cards |
 
 ## ⚙️ Configuration
 
@@ -300,6 +336,7 @@ field. Full reference: [docs/API.md](docs/API.md).
 | `GRAMAGENT_DATA_DIR` | `tdata/` if portable, else `~/.local/share/gramagent` | `events.jsonl` |
 | `GRAMAGENT_PROXY` | — | Egress proxy URL (`http://…`, HTTP CONNECT) |
 | `GRAMAGENT_SESSION_PASSPHRASE` | — | Encrypts the session file at rest (AES-256-GCM, scrypt); empty = plaintext `0600` file as before |
+| `GRAMAGENT_BOT_TOKEN` | — | Existing bot token for `bot-setup --mode connect` (or use `--token-file`; stored 0600, never printed) |
 | `GRAMAGENT_PHOTO_DIRS` | `~/workspace,/tmp` | Comma-separated directories media files must live under (`/send-photo`, `/send-video`, profile photo) |
 | `GRAMAGENT_PROXY_TYPE` / `_HOST` / `_PORT` / `_USER` / `_PASS` / `_SECRET` | — | Override the user proxy from the environment |
 
