@@ -17,6 +17,8 @@ import (
 	"github.com/gotd/td/tg"
 
 	"github.com/dalroot/gramagent/internal/api"
+	"github.com/dalroot/gramagent/internal/approvals"
+	"github.com/dalroot/gramagent/internal/botconn"
 	"github.com/dalroot/gramagent/internal/client"
 	"github.com/dalroot/gramagent/internal/config"
 	"github.com/dalroot/gramagent/internal/events"
@@ -41,6 +43,15 @@ func Run(ctx context.Context, cfg config.Config) error {
 	}
 	defer sink.Close()
 
+	approvalStore, err := approvals.NewStore(cfg.ApprovalsPath)
+	if err != nil {
+		return err
+	}
+	botSettings, err := botconn.NewSettingsStore(cfg.BotSettingsPath)
+	if err != nil {
+		return err
+	}
+
 	storage, err := session.NewFileStorageWithPassphrase(cfg.SessionPath, cfg.SessionPassphrase)
 	if err != nil {
 		return err
@@ -50,6 +61,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 	// run only after it starts, so the closure always sees a live
 	// client.
 	var c *client.Client
+	// botService is built once the client exists; the dispatcher
+	// feeds it approval-card replies.
+	var botService *botconn.Service
 
 	// autoRead marks one new incoming message as read when auto-read
 	// is enabled. It is best effort by design: any failure is logged
@@ -92,6 +106,10 @@ func Run(ctx context.Context, cfg config.Config) error {
 			if err := sink.Append(ev); err != nil {
 				fmt.Fprintf(os.Stderr, "gramagent: events: append failed: %v\n", err)
 			}
+			// A «تأیید»/«رد» reply decides its approval card.
+			if botService != nil {
+				botService.HandleAccountMessage(ctx, ev)
+			}
 		}
 		return nil
 	})
@@ -127,7 +145,24 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 		_ = self // self is used by the API via /whoami; keep for logging below.
 
-		srv := api.New(cfg.APIAddr, cfg.APIToken, c, sink, cfg.ProxyPath, cfg.AutoReadPath, cfg.AllowlistPath, cfg.AuditPath)
+		botService = botconn.NewService(botSettings, approvalStore, c, sink, cfg.BotTokenPath)
+		botService.ConfigurePanel("", cfg.PhotoDirs)
+		botService.Start(ctx)
+		defer botService.Stop()
+		go func() {
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					botService.ExpireDue(ctx)
+				}
+			}
+		}()
+
+		srv := api.New(cfg.APIAddr, cfg.APIToken, c, sink, cfg.ProxyPath, cfg.AutoReadPath, cfg.AllowlistPath, cfg.AuditPath, approvalStore, botService)
 		apiErr := make(chan error, 1)
 		go func() { apiErr <- srv.Start(ctx) }()
 

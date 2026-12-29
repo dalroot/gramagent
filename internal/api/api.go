@@ -15,7 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dalroot/gramagent/internal/approvals"
 	"github.com/dalroot/gramagent/internal/audit"
+	"github.com/dalroot/gramagent/internal/botconn"
 	"github.com/dalroot/gramagent/internal/client"
 	"github.com/dalroot/gramagent/internal/config"
 	"github.com/dalroot/gramagent/internal/events"
@@ -31,7 +33,20 @@ type Server struct {
 	autoReadPath  string
 	allowlistPath string
 	auditPath     string
-	srv           *http.Server
+	approvals     *approvals.Store
+	bot           *botconn.Service
+	// sender is the Telegram surface approval requests need. It is
+	// the client in production and a fake in tests.
+	sender approvalSender
+	srv    *http.Server
+}
+
+// approvalSender is what the approval handlers need from Telegram.
+type approvalSender interface {
+	PeerInfo(ctx context.Context, target string) (client.PeerInfo, error)
+	Send(ctx context.Context, peer, text string) (int, error)
+	Edit(ctx context.Context, peer string, msgID int, text string) error
+	AllowChat(ctx context.Context, allowlistPath, target string) (bool, error)
 }
 
 // New builds a Server. The client must already be started by the daemon.
@@ -39,8 +54,11 @@ type Server struct {
 // autoReadPath is the auto-read.json file (0600) the /auto-read routes
 // read/write; allowlistPath is the allowlist.json file (0600);
 // auditPath is the audit.jsonl file (0600).
-func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, autoReadPath, allowlistPath, auditPath string) *Server {
-	s := &Server{addr: addr, token: token, client: c, events: sink, proxyPath: proxyPath, autoReadPath: autoReadPath, allowlistPath: allowlistPath, auditPath: auditPath}
+func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, autoReadPath, allowlistPath, auditPath string, approvalStore *approvals.Store, botService *botconn.Service) *Server {
+	s := &Server{addr: addr, token: token, client: c, events: sink, proxyPath: proxyPath, autoReadPath: autoReadPath, allowlistPath: allowlistPath, auditPath: auditPath, approvals: approvalStore, bot: botService}
+	if c != nil {
+		s.sender = c
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/status", s.handleStatus)
 	mux.HandleFunc("/whoami", s.handleWhoami)
@@ -105,6 +123,22 @@ func New(addr, token string, c *client.Client, sink *events.Sink, proxyPath, aut
 	mux.HandleFunc("/quick-replies/delete", s.handleQuickReplyDelete)
 	mux.HandleFunc("/quick-replies/check", s.handleQuickReplyCheck)
 	mux.HandleFunc("/events", s.handleEvents)
+	mux.HandleFunc("/approvals", s.handleApprovals)
+	mux.HandleFunc("/approvals/", s.handleApproval)
+	mux.HandleFunc("/bot/status", s.handleBotStatus)
+	mux.HandleFunc("/bot/send", s.handleBotSend)
+	mux.HandleFunc("/bot/setup", s.handleBotSetup)
+	mux.HandleFunc("/bot/approvals", s.handleApprovals)
+	mux.HandleFunc("/bot/approvals/", s.handleApproval)
+	mux.HandleFunc("/bot/messages", s.handleBotMessages)
+	mux.HandleFunc("/bot/reply", s.handleBotReply)
+	mux.HandleFunc("/bot/typing", s.handleBotTyping)
+	mux.HandleFunc("/bot/edit", s.handleBotEdit)
+	mux.HandleFunc("/bot/media", s.handleBotMedia)
+	mux.HandleFunc("/bot/tasks", s.handleBotTasks)
+	mux.HandleFunc("/bot/tasks/update", s.handleBotTaskUpdate)
+	mux.HandleFunc("/bot/notify", s.handleBotNotify)
+	mux.HandleFunc("/bot/settings", s.handleBotSettings)
 	s.srv = &http.Server{
 		Addr:         addr,
 		Handler:      s.authMiddleware(mux),

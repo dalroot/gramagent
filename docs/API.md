@@ -699,3 +699,172 @@ local only and is never committed to the repo.
 
 Proxy routes never return secret values: `GET /proxy` and the
 `POST /proxy` responses carry only `has_password` / `has_secret` flags.
+
+## Bot connector: the agent's full control panel in Telegram
+
+AgentGram gives the agent its own Telegram bot as its complete
+control panel in Telegram — not approval-only. The owner chats with
+the agent in the bot (text and media both ways), watches and
+controls its tasks with glass buttons, answers approval cards,
+receives result notifications, and changes bot settings in-bot.
+Everyone else is ignored entirely: no reply, no event. The standard flow, with an approval card at every
+sensitive step:
+
+1. **Setup.** The agent proposes a bot name and username; the user may
+   suggest their own instead. The user either connects an existing
+   bot (token in a secure file or `GRAMAGENT_BOT_TOKEN`, verified with
+   `getMe`) or lets AgentGram create one through @BotFather
+   (`/newbot`, name, username; a taken username is reported clearly
+   and fixing it needs a fresh approval card). Nothing is created or
+   connected before the user's explicit approval.
+2. **Connecting an existing bot** sends the approval card from that
+   same bot, with glass buttons «✅ تأیید می‌کنم» / «❌ رد می‌کنم», to
+   the owner (`owner_chat_id`, or the approver `chat` resolved to its
+   user ID). Only the owner's click counts; the card is edited in
+   place with the decision, and settings/token are stored only after
+   approval — deny or expiry stores nothing. If the owner has not
+   started the bot yet, setup fails with the `https://t.me/<username>`
+   link to open and Start first, and nothing is stored.
+3. **Cards before a bot exists** (creating a new bot) go from the
+   AgentGram account to the approver's chat; a user account cannot
+   send glass buttons, and the card says so honestly. The user
+   decides by replying «تأیید»/«رد» (approve/deny) to that exact
+   message, and the card is edited in place with the decision. Once
+   the bot exists, every later card is a glass-button card in the bot.
+4. **Pairing.** With an explicit `owner_chat_id` the owner is bound
+   at setup. Without one on a newly created bot, setup returns a
+   one-time `pairing_code` (only its hash is stored, 30-minute
+   expiry); the first private chat that sends the code in the bot
+   becomes the only owner.
+5. **Cards after setup** arrive in the bot with glass (inline)
+   buttons and the exact destination. After the click the message is
+   edited in place: buttons removed, «✅ تأیید شد»/«❌ رد شد» added.
+   Pending cards are also listed under `/approvals` in the bot and
+   `GET /bot/approvals`.
+6. **The panel.** `/start` opens the main menu (status, tasks,
+   pending approvals, settings, help; registered with
+   `setMyCommands`). Menu buttons edit the message in place. Owner
+   chat/media/clicks queue as panel events for the agent's long-poll;
+   owner media is downloaded into the data directory (`bot-media/`,
+   0600) and the event carries its path. Tasks registered by the
+   agent can be paused/resumed/cancelled by the owner; the decision
+   arrives as a `task_action` event and the task message edits in
+   place on status changes. Settings (notifications on/off, approval
+   timeout, fa/en bot language) persist in `bot-panel.json` (0600)
+   and apply for real: notifications off suppresses `/bot/notify`
+   unless `urgent`.
+7. Requests persist in `approvals.json` (0600), survive a daemon
+   restart, and expire (default 5 minutes, max 1 hour); expired cards
+   are edited in place too. The bot token lives only in
+   `bot-token.env` (0600) and never appears in any response or log.
+
+Honest boundary: this is AgentGram's own approval flow. It does not
+replace another app's built-in approval card (for example Muse's
+system card for site access, login or payment): such a card can only
+be decided inside that app, unless that app itself connects to this
+API and treats the Telegram decision as its own.
+
+### `POST /bot/setup`
+
+Connect or create the bot. Waits for the user's approval card.
+
+```json
+{"mode": "create", "name": "Agent Assistant", "username": "agent_assistant_bot", "owner_chat_id": 123456789, "chat": "@owner"}
+{"mode": "connect", "token_file": "/path/to/bot-token.env", "owner_chat_id": 123456789, "chat": "@owner"}
+```
+
+CLI equivalent (proposes name/username, accepts the user's own
+suggestion, then the same approval card):
+
+```bash
+gramagent bot-setup --agent-name Luna --owner-chat-id 123456789 --chat @owner
+gramagent bot-setup --mode connect --token-file /path/to/bot-token.env --owner-chat-id 123456789 --chat @owner
+```
+
+### `GET /bot/status`
+
+```json
+{"ok": true, "bot": {"connected": true, "username": "agent_assistant_bot", "bot_id": 4242, "owner_chat_id": 123456789, "running": true}}
+```
+
+CLI: `gramagent bot-status`.
+
+### `POST /bot/approvals` (alias `POST /approvals`)
+
+Create an approval card. `chat` (the approver) is only needed before
+a bot is connected.
+
+```json
+{"title": "Open a site", "details": "First page only, no login", "destination": "www.example.com", "timeout_seconds": 300}
+```
+
+CLI: `gramagent bot-approve-request --title "Open a site" --destination www.example.com --wait 120`.
+
+### `GET /bot/approvals/:id?wait=<seconds>` (alias `GET /approvals/:id`)
+
+Read the card; with `wait` it long-polls until the user decides or
+the wait runs out (the card is returned still `pending` then).
+
+### `POST /bot/send`
+
+`{"text": "..."}` messages the owner through the bot.
+CLI: `gramagent bot-send --text "..."`.
+
+### `GET /bot/messages?wait=<seconds>&after=<id>`
+
+Long-poll the owner-event inbox: chat messages, media (with the
+downloaded local `media_path` and caption), menu/task/notify button
+clicks, approval decisions, commands and pairing. IDs increase
+monotonically; pass the last `next_after` as the next cursor.
+
+```bash
+gramagent bot-listen --wait 25 --after 0
+# owner: «سلام، ویدیو رو بساز»  ->  {"type":"message","text":"سلام، ویدیو رو بساز",...}
+gramagent bot-typing
+gramagent bot-reply --text "شروع کردم" --reply-to 10
+```
+
+### `POST /bot/reply`, `POST /bot/typing`, `POST /bot/edit`
+
+Chat surface: `{"text": "...", "reply_to": 10}` replies (threaded),
+typing shows "typing…", `{"message_id": 11, "text": "..."}` edits an
+agent-sent message.
+
+### `POST /bot/media`
+
+`{"path": "/home/user/workspace/result.mp4", "caption": "نتیجه"}` sends
+photo/video/voice/audio/document (kind by extension or `"kind"`).
+The path must live under the allowed directories
+(`GRAMAGENT_PHOTO_DIRS`). CLI: `gramagent bot-media --file result.mp4`.
+
+### `GET/POST /bot/tasks`, `POST /bot/tasks/update`
+
+Register agent work in the owner's panel:
+`{"title": "ساخت ویدیو", "status": "running"}`. The owner sees it under
+`/tasks` and can pause/resume/cancel with glass buttons; the click
+arrives as a `task_action` event and the agent executes it. Status
+changes (`{"id": "...", "status": "done"}`) edit the panel message.
+CLI: `gramagent bot-task-add --title "ساخت ویدیو"`, `bot-task-list`.
+
+### `POST /bot/notify`
+
+Result/news for the owner, with optional glass buttons whose clicks
+arrive as callback events:
+
+```json
+{"text": "ویدیو آماده شد ✅", "buttons": [{"text": "دیدم", "action": "ack"}]}
+```
+
+Suppressed (`"sent": false`) when the owner turned notifications
+off, unless `"urgent": true`. CLI: `gramagent bot-notify --text "..." --ack`.
+
+### `GET/POST /bot/settings`
+
+Panel preferences: `{"notifications": true,
+"approval_timeout_seconds": 300, "language": "fa"}`. The owner can
+also change them from `/settings` in the bot.
+
+### `GET /bot/approvals`
+
+Pending approval cards, the same list the owner sees under
+`/approvals` in the bot.

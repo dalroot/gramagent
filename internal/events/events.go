@@ -33,11 +33,19 @@ type Event struct {
 	FromID    int64     `json:"from_id,omitempty"`
 	FromName  string    `json:"from_name,omitempty"`
 	MessageID int       `json:"message_id"`
-	Text      string    `json:"text,omitempty"`
+	// ReplyTo is the message ID this message replies to, when it is
+	// a threaded reply. Approval decisions arrive as replies.
+	ReplyTo int    `json:"reply_to,omitempty"`
+	Text    string `json:"text,omitempty"`
 	// Media describes a non-text message: photo, video, sticker,
 	// voice, audio, gif, document, location, contact, poll, service.
 	Media string `json:"media,omitempty"`
-	Out   bool   `json:"out"`
+	// MediaPath is the local file a bot media message was saved to.
+	MediaPath string `json:"media_path,omitempty"`
+	Caption   string `json:"caption,omitempty"`
+	// CallbackData is the glass-button payload of a bot callback.
+	CallbackData string `json:"callback_data,omitempty"`
+	Out          bool   `json:"out"`
 	// AutoRead is true when the daemon marked this message as read on
 	// arrival (auto-read enabled and the read succeeded).
 	AutoRead bool `json:"auto_read,omitempty"`
@@ -277,6 +285,9 @@ func messageEvent(m tg.MessageClass, e tg.Entities) (Event, bool) {
 			Out:       msg.Out,
 			ChatID:    peerID(msg.PeerID),
 			FromID:    peerID(msg.FromID),
+		}
+		if h, ok := msg.ReplyTo.(*tg.MessageReplyHeader); ok {
+			ev.ReplyTo = h.ReplyToMsgID
 		}
 		ev.ID = eventID(ev.ChatID, ev.MessageID)
 		if u := e.Users[ev.FromID]; u != nil {
